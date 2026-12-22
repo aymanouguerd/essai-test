@@ -1,0 +1,8 @@
+core 500
+cpu 1760
+onnx 2641
+quant 22
+ops 1194
+lourd 3
+exp 298
+autres 6
