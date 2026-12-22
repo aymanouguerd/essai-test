@@ -26,12 +26,14 @@ jobs:
         run: nproc; free -h; df -h .; g++ --version | head -1
       - name: code public de la MR
         run: |
+          mkdir -p journaux; exec > >(tee -a journaux/compile.log) 2>&1
           git init -q aidge && cd aidge
           git fetch -q --depth 1 https://gitlab.eclipse.org/eclipse/aidge/aidge.git "refs/merge-requests/$MR/head"
           git checkout -q --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$SHA"
       - name: outils
         run: |
+          mkdir -p journaux; exec > >(tee -a journaux/compile.log) 2>&1
           sudo apt-get update -qq && sudo apt-get install -y -qq ccache ninja-build
           pip install -q numpy==2.1.3 cmake "scikit-build-core>=0.11" "pybind11>=3.0" pybind11-stubgen
           ccache -M 4G
@@ -42,6 +44,7 @@ jobs:
           CMAKE_GENERATOR: Ninja
           CMAKE_BUILD_PARALLEL_LEVEL: "4"
         run: |
+          mkdir -p journaux; exec > >(tee -a journaux/compile.log) 2>&1
           B=$PWD/build; mkdir roues; export LD_LIBRARY_PATH=$B/aidge_core:$LD_LIBRARY_PATH
           for m in core backend_cpu quantization; do
             a=$SECONDS
@@ -53,6 +56,9 @@ jobs:
           ls -la roues; ccache -s
       - uses: actions/upload-artifact@v7
         with: { name: roues, path: roues, retention-days: 1 }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: journaux-compile, path: journaux, retention-days: 5 }
 
   tests:
     needs: compile
@@ -94,6 +100,7 @@ jobs:
         with: { name: roues, path: roues }
       - name: code et paquets
         run: |
+          mkdir -p journaux; exec > >(tee -a journaux/prep-${{ matrix.nom }}.log) 2>&1
           git init -q aidge
           git -C aidge fetch -q --depth 1 https://gitlab.eclipse.org/eclipse/aidge/aidge.git "refs/merge-requests/$MR/head"
           git -C aidge checkout -q --detach FETCH_HEAD
@@ -112,8 +119,20 @@ jobs:
     needs: tests
     if: always()
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with: { pattern: journaux-*, path: journaux, merge-multiple: true }
-      - run: bash outils/bilan.sh journaux outils/attendu.txt | tee -a "$GITHUB_STEP_SUMMARY"; exit ${PIPESTATUS[0]}
+      - name: bilan
+        run: |
+          set -o pipefail; mkdir -p journaux
+          bash outils/bilan.sh journaux outils/attendu.txt 2>&1 | tee journaux/BILAN.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: depot dans la branche resultats
+        if: always()
+        run: |
+          cd journaux; echo "passage $GITHUB_RUN_ID, MR $MR, $SHA" >> BILAN.txt
+          git init -q -b resultats; git config user.name essai; git config user.email essai@users.noreply.github.com
+          git add -A; git commit -q -m "Results of run $GITHUB_RUN_ID"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" resultats
