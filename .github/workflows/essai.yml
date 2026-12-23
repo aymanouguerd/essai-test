@@ -1,20 +1,21 @@
 name: essai
 on:
-  workflow_dispatch:
   push:
-    branches: [main]
-    paths: [lancer.txt]
+    branches: [cible]
 permissions:
   contents: read
-env:
-  MR: "1018"
-  SHA: 2303f9be29e257977b285d139a45b1bcfb555241
+concurrency:
+  group: cible-${{ github.run_id }}
 jobs:
   compile:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    outputs:
+      matrice: ${{ steps.m.outputs.matrice }}
     steps:
       - uses: actions/checkout@v7
+      - id: m
+        run: . ./cible.txt; echo "$titre"; python3 outils/matrice.py "$suites" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v7
         with: { python-version: "3.11" }
       - uses: actions/cache@v6
@@ -24,13 +25,10 @@ jobs:
           restore-keys: compile-
       - name: machine
         run: nproc; free -h; df -h .; g++ --version | head -1
-      - name: code public de la MR
+      - name: code
         run: |
           mkdir -p journaux; exec > >(tee -a journaux/compile.log) 2>&1
-          git init -q aidge && cd aidge
-          git fetch -q --depth 1 https://gitlab.eclipse.org/eclipse/aidge/aidge.git "refs/merge-requests/$MR/head"
-          git checkout -q --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$SHA"
+          bash outils/code.sh
       - name: outils
         run: |
           mkdir -p journaux; exec > >(tee -a journaux/compile.log) 2>&1
@@ -66,29 +64,7 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { nom: core, suite: core, n: 2, np: 2, parts: "0 1" }
-          - { nom: cpu, suite: cpu, n: 4, np: 4, parts: "0 1 2 3" }
-          - { nom: onnx, suite: onnx, n: 4, np: 4, parts: "0 1 2 3" }
-          - { nom: quant, suite: quant, n: 1, np: 1, parts: "0" }
-          - { nom: autres, suite: autres, n: 1, np: 1, parts: "0" }
-          - { nom: lourd, suite: lourd, n: 1, np: 1, parts: "0" }
-          - { nom: geants-a, suite: geants, n: 4, np: 1, parts: "0 1" }
-          - { nom: geants-b, suite: geants, n: 4, np: 1, parts: "2 3" }
-          - { nom: zoo, suite: zoo, n: 2, np: 1, parts: "0 1" }
-          - { nom: ops-a, suite: ops, n: 24, np: 3, parts: "0 1 2" }
-          - { nom: ops-b, suite: ops, n: 24, np: 3, parts: "3 4 5" }
-          - { nom: ops-c, suite: ops, n: 24, np: 3, parts: "6 7 8" }
-          - { nom: ops-d, suite: ops, n: 24, np: 3, parts: "9 10 11" }
-          - { nom: ops-e, suite: ops, n: 24, np: 3, parts: "12 13 14" }
-          - { nom: ops-f, suite: ops, n: 24, np: 3, parts: "15 16 17" }
-          - { nom: ops-g, suite: ops, n: 24, np: 3, parts: "18 19 20" }
-          - { nom: ops-h, suite: ops, n: 24, np: 3, parts: "21 22 23" }
-          - { nom: exp-a, suite: exp, n: 8, np: 2, parts: "0 1" }
-          - { nom: exp-b, suite: exp, n: 8, np: 2, parts: "2 3" }
-          - { nom: exp-c, suite: exp, n: 8, np: 2, parts: "4 5" }
-          - { nom: exp-d, suite: exp, n: 8, np: 2, parts: "6 7" }
+      matrix: ${{ fromJSON(needs.compile.outputs.matrice) }}
     name: ${{ matrix.nom }}
     steps:
       - uses: actions/checkout@v7
@@ -109,14 +85,11 @@ jobs:
       - name: code et paquets
         run: |
           mkdir -p journaux; exec > >(tee -a journaux/prep-${{ matrix.nom }}.log) 2>&1
-          git init -q aidge
-          git -C aidge fetch -q --depth 1 https://gitlab.eclipse.org/eclipse/aidge/aidge.git "refs/merge-requests/$MR/head"
-          git -C aidge checkout -q --detach FETCH_HEAD
-          test "$(git -C aidge rev-parse HEAD)" = "$SHA"
+          bash outils/code.sh
           sudo apt-get update -qq && sudo apt-get install -y -qq ccache ninja-build
           pip install -q --extra-index-url https://download.pytorch.org/whl/cpu -r outils/paquets.txt cmake
           pip install -q --no-deps roues/*.whl
-          ccache -M 400M
+          ccache -M ${{ matrix.suite == 'cpp' && '2G' || '400M' }}
       - name: swap for the heavy tests
         if: matrix.suite == 'zoo' || matrix.suite == 'geants'
         run: |
@@ -124,7 +97,8 @@ jobs:
           sudo fallocate -l 16G /swap_tests && sudo chmod 600 /swap_tests && sudo mkswap /swap_tests && sudo swapon /swap_tests
           free -h
       - name: tests
-        run: bash outils/partie.sh aidge ${{ matrix.suite }} ${{ matrix.n }} ${{ matrix.np }} ${{ matrix.parts }}
+        shell: bash
+        run: if [ ${{ matrix.suite }} = cpp ]; then bash outils/cpp.sh aidge; else bash outils/partie.sh aidge ${{ matrix.suite }} ${{ matrix.n }} ${{ matrix.np }} ${{ matrix.parts }}; fi
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: "journaux-${{ matrix.nom }}", path: journaux, retention-days: 5 }
@@ -141,12 +115,12 @@ jobs:
         with: { pattern: journaux-*, path: journaux, merge-multiple: true }
       - name: bilan
         run: |
-          set -o pipefail; mkdir -p journaux
-          bash outils/bilan.sh journaux outils/attendu.txt 2>&1 | tee journaux/BILAN.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          set +e -o pipefail; mkdir -p journaux
+          { bash outils/bilan.sh journaux outils/attendu.txt; r=$?; [ "${{ needs.tests.result }}" = success ] || { echo "ATTENTION : au moins une machine en échec (${{ needs.tests.result }}), lire ses journaux"; r=1; }; exit $r; } 2>&1 | tee journaux/BILAN.txt | tee -a "$GITHUB_STEP_SUMMARY"
       - name: depot dans la branche resultats
         if: always()
         run: |
-          cd journaux; echo "passage $GITHUB_RUN_ID, MR $MR, $SHA" >> BILAN.txt
+          cd journaux; cat ../cible.txt >> BILAN.txt; echo "passage $GITHUB_RUN_ID" >> BILAN.txt
           git init -q -b resultats; git config user.name essai; git config user.email essai@users.noreply.github.com
           git add -A; git commit -q -m "Results of run $GITHUB_RUN_ID"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" resultats

@@ -13,6 +13,7 @@ une(){ i=$1; a=$SECONDS
     lourd)  m=export_cpp; A=(test_operators.py -k N.128) ;;
     geants) m=export_cpp; A=(test_operators.py -k 'Broadcasted_n_dims.5 or large_inputs') ;;
     zoo)    m=onnx; M=(ConvNeXt 3dUNet); A=(test_model_zoo.py -k "test_forward and ${M[$i]}") ;; # un modèle par part
+    zooreste) m=onnx; A=(test_model_zoo.py -k 'not (test_forward and (ConvNeXt or 3dUNet))') ;;
     exp)    m=export_cpp; A=(test_export.py) ;;
     autres) m=export_cpp; A=(test_legacy_export.py test_target_exports.py) ;;
     *) echo "suite inconnue : $s"; return 2 ;;

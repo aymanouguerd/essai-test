@@ -1,3 +1,0 @@
-1 : premier passage, sans cache
-2 : cache de compilation, paquets ONNX et quantification, tests lourds
-3 : cache separe par processeur, memoire d'echange pour les tests lourds
