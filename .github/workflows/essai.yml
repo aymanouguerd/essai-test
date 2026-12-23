@@ -76,7 +76,7 @@ jobs:
           - { nom: lourd, suite: lourd, n: 1, np: 1, parts: "0" }
           - { nom: geants-a, suite: geants, n: 4, np: 1, parts: "0 1" }
           - { nom: geants-b, suite: geants, n: 4, np: 1, parts: "2 3" }
-          - { nom: zoo, suite: zoo, n: 1, np: 1, parts: "0" }
+          - { nom: zoo, suite: zoo, n: 2, np: 1, parts: "0 1" }
           - { nom: ops-a, suite: ops, n: 24, np: 3, parts: "0 1 2" }
           - { nom: ops-b, suite: ops, n: 24, np: 3, parts: "3 4 5" }
           - { nom: ops-c, suite: ops, n: 24, np: 3, parts: "6 7 8" }
@@ -94,11 +94,16 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: "3.11", cache: pip, cache-dependency-path: outils/paquets.txt }
+      # The exports are built with -march=native: never reuse a cache from another CPU
+      - id: cpu
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          echo "id=$(grep -m1 '^flags' /proc/cpuinfo | md5sum | cut -c1-10)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
         with:
           path: ~/.cache/ccache
-          key: tests-${{ matrix.nom }}-${{ github.run_id }}
-          restore-keys: tests-${{ matrix.nom }}-
+          key: v2-tests-${{ matrix.nom }}-${{ steps.cpu.outputs.id }}-${{ github.run_id }}
+          restore-keys: v2-tests-${{ matrix.nom }}-${{ steps.cpu.outputs.id }}-
       - uses: actions/download-artifact@v8
         with: { name: roues, path: roues }
       - name: code et paquets
@@ -112,6 +117,12 @@ jobs:
           pip install -q --extra-index-url https://download.pytorch.org/whl/cpu -r outils/paquets.txt cmake
           pip install -q --no-deps roues/*.whl
           ccache -M 400M
+      - name: swap for the heavy tests
+        if: matrix.suite == 'zoo' || matrix.suite == 'geants'
+        run: |
+          df -h / /mnt | cat
+          sudo fallocate -l 16G /swap_tests && sudo chmod 600 /swap_tests && sudo mkswap /swap_tests && sudo swapon /swap_tests
+          free -h
       - name: tests
         run: bash outils/partie.sh aidge ${{ matrix.suite }} ${{ matrix.n }} ${{ matrix.np }} ${{ matrix.parts }}
       - uses: actions/upload-artifact@v7
