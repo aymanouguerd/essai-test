@@ -11,6 +11,8 @@ une(){ i=$1; a=$SECONDS
     quant)  m=quantization; A=(.) ;;
     ops)    m=export_cpp; A=(test_operators.py -k 'not Broadcasted_n_dims.5 and not large_inputs and not N.128') ;;
     lourd)  m=export_cpp; A=(test_operators.py -k N.128) ;;
+    geants) m=export_cpp; A=(test_operators.py -k 'Broadcasted_n_dims.5 or large_inputs') ;;
+    zoo)    m=onnx; A=(test_model_zoo.py -k 'test_forward and (ConvNeXt or 3dUNet)') ;;
     exp)    m=export_cpp; A=(test_export.py) ;;
     autres) m=export_cpp; A=(test_legacy_export.py test_target_exports.py) ;;
     *) echo "suite inconnue : $s"; return 2 ;;

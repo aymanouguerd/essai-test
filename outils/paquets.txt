@@ -20,3 +20,9 @@ tf2onnx==1.17.0
 torch==2.16.0
 tqdm==4.70.2
 typing_extensions==4.16.0
+tensorflow==2.19.0
+keras==3.12.4
+h5py==3.16.0
+flatbuffers==26.12.11
+ai-edge-model-explorer==0.2.0
+ai_edge_model_explorer_adapter==0.2.2

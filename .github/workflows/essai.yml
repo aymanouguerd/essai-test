@@ -74,6 +74,9 @@ jobs:
           - { nom: quant, suite: quant, n: 1, np: 1, parts: "0" }
           - { nom: autres, suite: autres, n: 1, np: 1, parts: "0" }
           - { nom: lourd, suite: lourd, n: 1, np: 1, parts: "0" }
+          - { nom: geants-a, suite: geants, n: 4, np: 1, parts: "0 1" }
+          - { nom: geants-b, suite: geants, n: 4, np: 1, parts: "2 3" }
+          - { nom: zoo, suite: zoo, n: 1, np: 1, parts: "0" }
           - { nom: ops-a, suite: ops, n: 24, np: 3, parts: "0 1 2" }
           - { nom: ops-b, suite: ops, n: 24, np: 3, parts: "3 4 5" }
           - { nom: ops-c, suite: ops, n: 24, np: 3, parts: "6 7 8" }
