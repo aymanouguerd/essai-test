@@ -70,11 +70,12 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: "3.11", cache: pip, cache-dependency-path: outils/paquets.txt }
-      # The exports are built with -march=native: never reuse a cache from another CPU
+      # The exports are built with -march=native: never reuse a cache from another CPU.
+      # The C++ tests of core and cpu do not use it: they share their cache
       - id: cpu
         run: |
           grep -m1 'model name' /proc/cpuinfo
-          echo "id=$(grep -m1 '^flags' /proc/cpuinfo | md5sum | cut -c1-10)" >> "$GITHUB_OUTPUT"
+          [ ${{ matrix.suite }} = cpp ] && echo "id=all" >> "$GITHUB_OUTPUT" || echo "id=$(grep -m1 '^flags' /proc/cpuinfo | md5sum | cut -c1-10)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
         with:
           path: ~/.cache/ccache
@@ -98,7 +99,7 @@ jobs:
           free -h
       - name: tests
         shell: bash
-        run: if [ ${{ matrix.suite }} = cpp ]; then bash outils/cpp.sh aidge; else bash outils/partie.sh aidge ${{ matrix.suite }} ${{ matrix.n }} ${{ matrix.np }} ${{ matrix.parts }}; fi
+        run: if [ ${{ matrix.suite }} = cpp ]; then bash outils/cpp.sh aidge ${{ matrix.parts }}; else bash outils/partie.sh aidge ${{ matrix.suite }} ${{ matrix.n }} ${{ matrix.np }} ${{ matrix.parts }}; fi
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: "journaux-${{ matrix.nom }}", path: journaux, retention-days: 5 }
