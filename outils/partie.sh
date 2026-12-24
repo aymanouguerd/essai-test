@@ -23,7 +23,9 @@ une(){ i=$1; a=$SECONDS
   export TMPDIR=$d/tmp OMP_NUM_THREADS=1 PYTHONPATH=$O/plug
   export CMAKE_CXX_COMPILER_LAUNCHER=ccache CMAKE_C_COMPILER_LAUNCHER=ccache CCACHE_BASEDIR=$R CCACHE_NOHASHDIR=1
   F=(); G=(); [ $m = export_cpp ] && { export PYTHONHASHSEED=0; F=(setarch -R); G=(-p graine); }
-  "${F[@]}" ${PYTHON:-python} -m pytest -q -p shard "${G[@]}" -p no:cacheprovider ${EXTRA:-} "${A[@]}" > "$J/$s-$i.log" 2>&1; r=$?
+  # Un test bloqué écrit où il en est après 10 min, puis la part est arrêtée : le journal est gardé
+  case $s in geants) L=30m ;; *) L=20m ;; esac
+  timeout -k 30 $L "${F[@]}" ${PYTHON:-python} -m pytest -q -o faulthandler_timeout=600 -p shard "${G[@]}" -p no:cacheprovider ${EXTRA:-} "${A[@]}" > "$J/$s-$i.log" 2>&1; r=$?
   echo "$s-$i rc=$r $((SECONDS-a)) s : $(grep -aoE '[0-9]+ (passed|failed)[^=]*' "$J/$s-$i.log" | tail -1)" | tee "$J/$s-$i.bilan"
   [ $r = 0 ] && rm -rf "$d"; return $r; }
 export -f une; export R s n O J
