@@ -99,7 +99,11 @@ jobs:
           free -h
       - name: tests
         shell: bash
-        run: if [ ${{ matrix.suite }} = cpp ]; then bash outils/cpp.sh aidge ${{ matrix.parts }}; else bash outils/partie.sh aidge ${{ matrix.suite }} ${{ matrix.n }} ${{ matrix.np }} ${{ matrix.parts }}; fi
+        run: |
+          # The memory of the tests is limited: a machine out of memory freezes and never stops
+          if sudo mkdir /sys/fs/cgroup/tests && echo $(( $(awk '/^MemTotal/{print $2}' /proc/meminfo) * 1024 - 2500000000 )) | sudo tee /sys/fs/cgroup/tests/memory.max; then echo $$ | sudo tee /sys/fs/cgroup/tests/cgroup.procs; cat /proc/self/cgroup; else echo "no memory limit"; fi
+          r=0; if [ ${{ matrix.suite }} = cpp ]; then bash outils/cpp.sh aidge ${{ matrix.parts }}; else bash outils/partie.sh aidge ${{ matrix.suite }} ${{ matrix.n }} ${{ matrix.np }} ${{ matrix.parts }}; fi || r=$?
+          cat /sys/fs/cgroup/tests/memory.peak /sys/fs/cgroup/tests/memory.swap.peak /sys/fs/cgroup/tests/memory.events 2>/dev/null || true; exit $r
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: "journaux-${{ matrix.nom }}", path: journaux, retention-days: 5 }
