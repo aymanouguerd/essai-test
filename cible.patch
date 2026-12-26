@@ -1,0 +1,4069 @@
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/AbsImpl.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/AbsImpl.hpp
+index b69a930f106d68feef12ccfb252bad9ac83a6589..0c52b6afb8d4235a96b8104f7fee0e7ff22b6eb1 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/AbsImpl.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/AbsImpl.hpp
+@@ -22,8 +22,10 @@
+ 
+ namespace Aidge {
+ // Operator implementation entry point for the backend
+-using AbsImpl_cpu =
+-    OperatorImpl_cpu<Abs_Op, void(const std::size_t, const void *, void *)>;
++using AbsImpl_cpu = OperatorImpl_cpu<
++    Abs_Op,
++    void(const std::size_t, const void *, void *),
++    void(const std::size_t, const void *, const void *, void *)>;
+ 
+ // Implementation entry point registration to Operator
+ REGISTRAR(Abs_Op, "cpu", Aidge::AbsImpl_cpu::create);
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/AbsImpl_kernels.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/AbsImpl_kernels.hpp
+index 3f74c559a45a1a3dc339a6b5a98448596a8dbdff..12871d3aea37aa01405aaadb0cbfb467286802a5 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/AbsImpl_kernels.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/AbsImpl_kernels.hpp
+@@ -41,17 +41,37 @@ void AbsImpl_cpu_forward_kernel(std::size_t inputLength,
+     }
+ }
+ 
++template <class I, class O>
++void AbsImpl_cpu_backward_kernel(std::size_t inputLength,
++                                 const void *input_,
++                                 const void *grad_output_,
++                                 void *grad_input_)
++{
++    const I *input = static_cast<const I *>(input_);
++    const O *grad_output = static_cast<const O *>(grad_output_);
++    I *grad_input = static_cast<I *>(grad_input_);
++
++    // The gradient is 0 for an input equal to 0, as in PyTorch
++    for (std::size_t i = 0; i < inputLength; ++i) {
++        if (input[i] > I(0)) {
++            grad_input[i] += grad_output[i];
++        } else if (input[i] < I(0)) {
++            grad_input[i] -= grad_output[i];
++        }
++    }
++}
++
+ // Kernels registration to implementation entry point
+ REGISTRAR(AbsImpl_cpu,
+           {DataType::Float32},
+           {ProdConso::inPlaceModel,
+            Aidge::AbsImpl_cpu_forward_kernel<float, float>,
+-           nullptr});
++           Aidge::AbsImpl_cpu_backward_kernel<float, float>});
+ REGISTRAR(AbsImpl_cpu,
+           {DataType::Float64},
+           {ProdConso::inPlaceModel,
+            Aidge::AbsImpl_cpu_forward_kernel<double, double>,
+-           nullptr});
++           Aidge::AbsImpl_cpu_backward_kernel<double, double>});
+ REGISTRAR(AbsImpl_cpu,
+           {DataType::UInt8},
+           {ProdConso::inPlaceModel,
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/AvgPoolingImpl.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/AvgPoolingImpl.hpp
+index 2152f27e792ede9c2933f2d507310d7cc2a07c99..67d66cac8a02db59efd8be0096b7a3a7897801f2 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/AvgPoolingImpl.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/AvgPoolingImpl.hpp
+@@ -37,6 +37,14 @@ using AvgPoolingImpl1D_cpu =
+                           RoundingMode,
+                           const std::array<DimSize_t, 2> &, // (x1, x2)
+                           const void *,
++                          void *),
++                     void(const std::array<DimSize_t, 1> &,
++                          const std::array<DimSize_t, 1> &,
++                          const std::array<DimSize_t, 1> &,
++                          const std::array<DimSize_t, 3> &,
++                          const std::array<DimSize_t, 3> &,
++                          const std::array<DimSize_t, 2> &,
++                          const void *,
+                           void *)>;
+ 
+ using AvgPooling2D_Op = AvgPooling_Op<2>;
+@@ -50,6 +58,14 @@ using AvgPoolingImpl2D_cpu =
+                           RoundingMode,
+                           const std::array<DimSize_t, 4> &, // (x1, y1, x2, y2)
+                           const void *,
++                          void *),
++                     void(const std::array<DimSize_t, 2> &,
++                          const std::array<DimSize_t, 2> &,
++                          const std::array<DimSize_t, 2> &,
++                          const std::array<DimSize_t, 4> &,
++                          const std::array<DimSize_t, 4> &,
++                          const std::array<DimSize_t, 4> &,
++                          const void *,
+                           void *)>;
+ 
+ // Implementation entry point registration to Operator
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/AvgPoolingImpl_kernels.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/AvgPoolingImpl_kernels.hpp
+index 8d26a3e1e9ca2f00cde2d98625cacb085e9b01a4..85589311cce4c3daae8a0516c2bbff9acb1ad703 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/AvgPoolingImpl_kernels.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/AvgPoolingImpl_kernels.hpp
+@@ -20,9 +20,11 @@
+ 
+ #include <aidge/utils/Profiler.hpp>
+ 
++#include <algorithm>
+ #include <array>
+ #include <cmath>
+ #include <tuple>
++#include <vector>
+ 
+ namespace Aidge {
+ 
+@@ -44,6 +46,104 @@ castFromFloat(double value, RoundingMode roundingMode)
+     return static_cast<T>(round(value, roundingMode));
+ }
+ 
++/**
++ * @brief Backward kernel for 2D AvgPooling on CPU backend.
++ * The gradient of each output is shared equally between the inputs which were
++ * averaged, and added to their gradient.
++ * @tparam T Data type.
++ * @param inputDims Dimensions of the input.
++ * @param outputDims Dimensions of the output.
++ * @param ignorePads Borders of the input which are not averaged.
++ * @param gradOutput_ Gradient of the output.
++ * @param gradInput_ Gradient of the input, updated.
++ */
++template <class T>
++void AvgPoolingImpl2D_cpu_backward_kernel(
++    const std::array<DimSize_t, 2> &strideDims,
++    const std::array<DimSize_t, 2> &kernelDims,
++    const std::array<DimSize_t, 2> &dilations,
++    const std::array<DimSize_t, 4> &inputDims,
++    const std::array<DimSize_t, 4> &outputDims,
++    const std::array<DimSize_t, 4> &ignorePads,
++    const void *gradOutput_,
++    void *gradInput_)
++{
++    IF_TRACY(ZoneScoped);
++    const T *gradOutput = static_cast<const T *>(gradOutput_);
++    T *gradInput = static_cast<T *>(gradInput_);
++
++    // Input positions averaged for the output position `o` along a dimension
++    const auto positions = [&](std::size_t dim, std::size_t o) {
++        std::vector<std::size_t> indexes;
++        for (std::size_t k = 0; k < kernelDims[dim]; ++k) {
++            const std::size_t i = o * strideDims[dim] + k * dilations[dim];
++            if (i >= ignorePads[dim] &&
++                i + ignorePads[dim + 2] < inputDims[dim + 2])
++            {
++                indexes.push_back(i);
++            }
++        }
++        return indexes;
++    };
++    std::vector<std::vector<std::size_t>> xs(outputDims[2]);
++    std::vector<std::vector<std::size_t>> ys(outputDims[3]);
++    for (std::size_t ox = 0; ox < xs.size(); ++ox) {
++        xs[ox] = positions(0, ox);
++    }
++    for (std::size_t oy = 0; oy < ys.size(); ++oy) {
++        ys[oy] = positions(1, oy);
++    }
++
++    const int nbMaps = static_cast<int>(inputDims[0] * inputDims[1]);
++#ifdef _OPENMP
++#pragma omp parallel for if (nbMaps >= 16)
++#endif
++    for (int map = 0; map < nbMaps; ++map) {
++        const T *gradOut = gradOutput + map * outputDims[2] * outputDims[3];
++        T *gradIn = gradInput + map * inputDims[2] * inputDims[3];
++
++        for (std::size_t ox = 0; ox < xs.size(); ++ox) {
++            for (std::size_t oy = 0; oy < ys.size(); ++oy) {
++                // If nothing was averaged, the loops below are empty
++                const T grad = gradOut[ox * outputDims[3] + oy] /
++                               static_cast<T>(std::max<std::size_t>(
++                                   xs[ox].size() * ys[oy].size(), 1));
++                for (const std::size_t ix : xs[ox]) {
++                    for (const std::size_t iy : ys[oy]) {
++                        gradIn[ix * inputDims[3] + iy] += grad;
++                    }
++                }
++            }
++        }
++    }
++}
++
++/**
++ * @brief Backward kernel for 1D AvgPooling on CPU backend.
++ * Same as the 2D kernel, with a height of 1.
++ */
++template <class T>
++void AvgPoolingImpl1D_cpu_backward_kernel(
++    const std::array<DimSize_t, 1> &strideDims,
++    const std::array<DimSize_t, 1> &kernelDims,
++    const std::array<DimSize_t, 1> &dilations,
++    const std::array<DimSize_t, 3> &inputDims,
++    const std::array<DimSize_t, 3> &outputDims,
++    const std::array<DimSize_t, 2> &ignorePads,
++    const void *gradOutput_,
++    void *gradInput_)
++{
++    AvgPoolingImpl2D_cpu_backward_kernel<T>(
++        {1, strideDims[0]},
++        {1, kernelDims[0]},
++        {1, dilations[0]},
++        {inputDims[0], inputDims[1], 1, inputDims[2]},
++        {outputDims[0], outputDims[1], 1, outputDims[2]},
++        {0, ignorePads[0], 0, ignorePads[1]},
++        gradOutput_,
++        gradInput_);
++}
++
+ /**
+  * @brief Forward kernel for 1D AvgPoolingolution on CPU backend.
+  * @tparam I Input data type.
+@@ -133,7 +233,7 @@ REGISTRAR(AvgPoolingImpl1D_cpu,
+            {DataType::Float32, DataFormat::NCW}},
+           {ProdConso::inPlaceModel,
+            Aidge::AvgPoolingImpl1D_cpu_forward_kernel<float, float>,
+-           nullptr});
++           Aidge::AvgPoolingImpl1D_cpu_backward_kernel<float>});
+ REGISTRAR(
+     AvgPoolingImpl1D_cpu,
+     {{DataType::Int32, DataFormat::NCW}, {DataType::Int32, DataFormat::NCW}},
+@@ -145,7 +245,7 @@ REGISTRAR(AvgPoolingImpl1D_cpu,
+            {DataType::Float64, DataFormat::NCW}},
+           {ProdConso::inPlaceModel,
+            Aidge::AvgPoolingImpl1D_cpu_forward_kernel<double, double>,
+-           nullptr});
++           Aidge::AvgPoolingImpl1D_cpu_backward_kernel<double>});
+ 
+ /**
+  * @brief Forward kernel for 2D AvgPoolingolution on CPU backend.
+@@ -272,14 +372,14 @@ REGISTRAR(AvgPoolingImpl2D_cpu,
+            {DataType::Float64, DataFormat::NCHW}},
+           {ProdConso::inPlaceModel,
+            Aidge::AvgPoolingImpl2D_cpu_forward_kernel<double, double>,
+-           nullptr});
++           Aidge::AvgPoolingImpl2D_cpu_backward_kernel<double>});
+ 
+ REGISTRAR(AvgPoolingImpl2D_cpu,
+           {{DataType::Float32, DataFormat::NCHW},
+            {DataType::Float32, DataFormat::NCHW}},
+           {ProdConso::inPlaceModel,
+            Aidge::AvgPoolingImpl2D_cpu_forward_kernel<float, float>,
+-           nullptr});
++           Aidge::AvgPoolingImpl2D_cpu_backward_kernel<float>});
+ 
+ REGISTRAR(
+     AvgPoolingImpl2D_cpu,
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/BatchNormImpl.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/BatchNormImpl.hpp
+index f1cf5b9fd34f4ddd96fc3c682f160842e3ace65e..b3b8854e040675d0e8cd60002eccbd2c4369a645 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/BatchNormImpl.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/BatchNormImpl.hpp
+@@ -37,6 +37,17 @@ using BatchNormImpl2D_cpu =
+                           void *,
+                           void *,
+                           void *,
++                          const bool),
++                     void(float,
++                          const std::vector<DimSize_t> &,
++                          const void *,
++                          const void *,
++                          const void *,
++                          const void *,
++                          const void *,
++                          void *,
++                          void *,
++                          void *,
+                           const bool)>;
+ 
+ // Implementation entry point registration to Operator
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/BatchNormImpl_kernels.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/BatchNormImpl_kernels.hpp
+index 2c2521d6158ebb8b8f365b21db69f26d6a7103a4..9423330db8bb32d9e441ad3b6ecfc4a2dd609a75 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/BatchNormImpl_kernels.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/BatchNormImpl_kernels.hpp
+@@ -138,13 +138,111 @@ void BatchNormImpl2D_cpu_forward_kernel(float epsilon,
+     }
+ }
+ 
++/**
++ * @brief Backward kernel for 2D BatchNorm on CPU backend.
++ * @tparam I Input data type.
++ * @tparam P Parameter data type.
++ * @tparam O Output data type.
++ * @param epsilon Value added to the variance.
++ * @param dims Array of input dimensions.
++ * @param input_ const input Tensor.
++ * @param scale_ const scale Tensor.
++ * @param batchMean_ const running mean Tensor.
++ * @param batchVar_ const running variance Tensor.
++ * @param gradOutput_ const gradient of the output.
++ * @param gradInput_ Gradient of the input.
++ * @param gradScale_ Gradient of the scale.
++ * @param gradShift_ Gradient of the shift.
++ * @param freeze Same meaning as in the forward kernel: if true, the output was
++ * computed with the running mean and variance, which are constants. Otherwise
++ * it was computed with those of the batch, which depend on the input.
++ */
++template <class I, class P, class O>
++void BatchNormImpl2D_cpu_backward_kernel(float epsilon,
++                                         const std::vector<DimSize_t> &dims,
++                                         const void *input_,
++                                         const void *scale_,
++                                         const void *batchMean_,
++                                         const void *batchVar_,
++                                         const void *gradOutput_,
++                                         void *gradInput_,
++                                         void *gradScale_,
++                                         void *gradShift_,
++                                         const bool freeze)
++{
++    IF_TRACY(ZoneScoped);
++    const I *input = static_cast<const I *>(input_);
++    const P *scale = static_cast<const P *>(scale_);
++    const P *batchMean = static_cast<const P *>(batchMean_);
++    const P *batchVar = static_cast<const P *>(batchVar_);
++    const O *gradOutput = static_cast<const O *>(gradOutput_);
++    I *gradInput = static_cast<I *>(gradInput_);
++    P *gradScale = static_cast<P *>(gradScale_);
++    P *gradShift = static_cast<P *>(gradShift_);
++
++    const std::size_t nbBatch = dims[0];
++    const std::size_t nbChannels = (dims.size() > 1) ? dims[1] : 1;
++    std::size_t featureMapSize = 1;
++    for (std::size_t i = 2; i < dims.size(); ++i) {
++        featureMapSize *= dims[i];
++    }
++    const double nbData = static_cast<double>(nbBatch * featureMapSize);
++
++    for (std::size_t ch = 0; ch < nbChannels; ++ch) {
++        // Apply a function to the index of each element of the channel
++        const auto forEach = [&](const auto &func) {
++            for (std::size_t batch = 0; batch < nbBatch; ++batch) {
++                const std::size_t start =
++                    (ch + batch * nbChannels) * featureMapSize;
++                for (std::size_t i = start; i < start + featureMapSize; ++i) {
++                    func(i);
++                }
++            }
++        };
++
++        double mean = 0.0;
++        double var = 0.0;
++        if (freeze) {
++            mean = batchMean[ch];
++            var = batchVar[ch];
++        } else {
++            forEach([&](std::size_t i) { mean += input[i]; });
++            mean /= nbData;
++            forEach([&](std::size_t i) {
++                var += (input[i] - mean) * (input[i] - mean);
++            });
++            var /= nbData;
++        }
++        const double invStd = 1.0 / std::sqrt(var + epsilon);
++
++        double sumGrad = 0.0;     // sum of the gradients of the output
++        double sumGradNorm = 0.0; // same, times the normalized input
++        forEach([&](std::size_t i) {
++            sumGrad += gradOutput[i];
++            sumGradNorm += gradOutput[i] * (input[i] - mean) * invStd;
++        });
++        gradShift[ch] += static_cast<P>(sumGrad);
++        gradScale[ch] += static_cast<P>(sumGradNorm);
++
++        forEach([&](std::size_t i) {
++            double grad = gradOutput[i];
++            if (!freeze) {
++                // Contributions of the mean and of the variance of the batch
++                grad -= (sumGrad + sumGradNorm * (input[i] - mean) * invStd) /
++                        nbData;
++            }
++            gradInput[i] += static_cast<I>(scale[ch] * invStd * grad);
++        });
++    }
++}
++
+ // Kernels registration to implementation entry point
+ REGISTRAR(BatchNormImpl2D_cpu,
+           {{DataType::Float32, DataFormat::NCHW},
+            {DataType::Float32, DataFormat::NCHW}},
+           {ProdConso::inPlaceModel,
+            Aidge::BatchNormImpl2D_cpu_forward_kernel<float, float, float>,
+-           nullptr});
++           Aidge::BatchNormImpl2D_cpu_backward_kernel<float, float, float>});
+ } // namespace Aidge
+ 
+ #endif /* AIDGE_CPU_OPERATOR_BATCHNORMIMPL_KERNELS_H_ */
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ConvDepthWiseImpl.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ConvDepthWiseImpl.hpp
+index 48d22922c28b428fea18f01d671250af7559d046..3c21c14a88ae15d0d8b2d8f1661634f66b7b21a8 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ConvDepthWiseImpl.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ConvDepthWiseImpl.hpp
+@@ -35,6 +35,17 @@ using ConvDepthWiseImpl1D_cpu =
+                           const void *,
+                           const void *,
+                           const void *,
++                          void *),
++                     void(const std::array<DimSize_t, 1> &,
++                          const std::array<DimSize_t, 1> &,
++                          const std::array<DimSize_t, 1> &,
++                          const std::array<DimSize_t, 3> &,
++                          const std::array<DimSize_t, 3> &,
++                          const void *,
++                          const void *,
++                          const void *,
++                          void *,
++                          void *,
+                           void *)>;
+ 
+ using ConvDepthWise2D_Op = ConvDepthWise_Op<2>;
+@@ -47,6 +58,17 @@ using ConvDepthWiseImpl2D_cpu =
+                           const void *,
+                           const void *,
+                           const void *,
++                          void *),
++                     void(const std::array<DimSize_t, 2> &,
++                          const std::array<DimSize_t, 2> &,
++                          const std::array<DimSize_t, 2> &,
++                          const std::array<DimSize_t, 4> &,
++                          const std::array<DimSize_t, 4> &,
++                          const void *,
++                          const void *,
++                          const void *,
++                          void *,
++                          void *,
+                           void *)>;
+ 
+ // Implementation entry point registration to Operator
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ConvDepthWiseImpl_kernels.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ConvDepthWiseImpl_kernels.hpp
+index ba1e0f8cc052f325030a9965970e31161d6fd9a6..29e25a4ab5ddf199967d33b7410192a2f72ec53d 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ConvDepthWiseImpl_kernels.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ConvDepthWiseImpl_kernels.hpp
+@@ -107,13 +107,75 @@ void ConvDepthWiseImpl1D_cpu_forward_kernel(
+     }
+ }
+ 
++/**
++ * @brief Backward kernel for 1D ConvDepthWise on CPU backend.
++ * The gradients are added to gradInput_, gradWeights_ and gradBiases_ (which
++ * can be nullptr).
++ * @tparam T Data type of the inputs, the output and their gradients.
++ */
++template <class T>
++void ConvDepthWiseImpl1D_cpu_backward_kernel(
++    const std::array<DimSize_t, 1> &strideDims,
++    const std::array<DimSize_t, 1> &dilationDims,
++    const std::array<DimSize_t, 1> &kernelDims,
++    const std::array<DimSize_t, 3> &inputDims,
++    const std::array<DimSize_t, 3> &outputDims,
++    const void *input_,
++    const void *weights_,
++    const void *gradOutput_,
++    void *gradInput_,
++    void *gradWeights_,
++    void *gradBiases_)
++{
++    IF_TRACY(ZoneScoped);
++    const T *input = static_cast<const T *>(input_);
++    const T *weights = static_cast<const T *>(weights_);
++    const T *gradOutput = static_cast<const T *>(gradOutput_);
++    T *gradInput = static_cast<T *>(gradInput_);
++    T *gradWeights = static_cast<T *>(gradWeights_);
++    T *gradBiases = static_cast<T *>(gradBiases_);
++
++    const std::size_t inputSize = inputDims[2];
++    const std::size_t outputSize = outputDims[2];
++    const std::size_t kernelSize = kernelDims[0];
++
++    // A channel has its own weights: the channels are independent
++#ifdef _OPENMP
++#pragma omp parallel for if (inputDims[1] >= 16)
++#endif
++    for (int ch = 0; ch < static_cast<int>(inputDims[1]); ++ch) {
++        const T *weight = weights + ch * kernelSize;
++        T *gradWeight = gradWeights + ch * kernelSize;
++
++        for (std::size_t batch = 0; batch < inputDims[0]; ++batch) {
++            const std::size_t channel = batch * inputDims[1] + ch;
++            const T *in = input + channel * inputSize;
++            T *gradIn = gradInput + channel * inputSize;
++            const T *gradOut = gradOutput + channel * outputSize;
++
++            for (std::size_t ox = 0; ox < outputDims[2]; ++ox) {
++                const T grad = gradOut[ox];
++                if (gradBiases != nullptr) {
++                    gradBiases[ch] += grad;
++                }
++                for (std::size_t sx = 0; sx < kernelDims[0]; ++sx) {
++                    const std::size_t ix =
++                        ox * strideDims[0] + sx * dilationDims[0];
++                    gradIn[ix] += weight[sx] * grad;
++                    gradWeight[sx] += in[ix] * grad;
++                }
++            }
++        }
++    }
++}
++
+ // Kernels registration to implementation entry point
+ REGISTRAR(
+     ConvDepthWiseImpl1D_cpu,
+     {{DataType::Any, DataFormat::NCHW}, {DataType::Float32, DataFormat::NCHW}},
+     {ProdConso::inPlaceModel,
+      Aidge::ConvDepthWiseImpl1D_cpu_forward_kernel<float, float, float, float>,
+-     nullptr});
++     Aidge::ConvDepthWiseImpl1D_cpu_backward_kernel<float>});
+ REGISTRAR(ConvDepthWiseImpl1D_cpu,
+           {{DataType::Any, DataFormat::NCHW},
+            {DataType::Int32, DataFormat::NCHW}},
+@@ -129,7 +191,7 @@ REGISTRAR(
+     {ProdConso::inPlaceModel,
+      Aidge::
+          ConvDepthWiseImpl1D_cpu_forward_kernel<double, double, double, double>,
+-     nullptr});
++     Aidge::ConvDepthWiseImpl1D_cpu_backward_kernel<double>});
+ 
+ /**
+  * @brief Forward kernel for 2D ConvDepthWiseolution on CPU backend.
+@@ -344,13 +406,83 @@ void ConvDepthWiseImpl2D_cpu_forward_kernel(
+     }
+ }
+ 
++/**
++ * @brief Backward kernel for 2D ConvDepthWise on CPU backend.
++ * The gradients are added to gradInput_, gradWeights_ and gradBiases_ (which
++ * can be nullptr).
++ * @tparam T Data type of the inputs, the output and their gradients.
++ */
++template <class T>
++void ConvDepthWiseImpl2D_cpu_backward_kernel(
++    const std::array<DimSize_t, 2> &strideDims,
++    const std::array<DimSize_t, 2> &dilationDims,
++    const std::array<DimSize_t, 2> &kernelDims,
++    const std::array<DimSize_t, 4> &inputDims,
++    const std::array<DimSize_t, 4> &outputDims,
++    const void *input_,
++    const void *weights_,
++    const void *gradOutput_,
++    void *gradInput_,
++    void *gradWeights_,
++    void *gradBiases_)
++{
++    IF_TRACY(ZoneScoped);
++    const T *input = static_cast<const T *>(input_);
++    const T *weights = static_cast<const T *>(weights_);
++    const T *gradOutput = static_cast<const T *>(gradOutput_);
++    T *gradInput = static_cast<T *>(gradInput_);
++    T *gradWeights = static_cast<T *>(gradWeights_);
++    T *gradBiases = static_cast<T *>(gradBiases_);
++
++    const std::size_t inputSize = inputDims[2] * inputDims[3];
++    const std::size_t outputSize = outputDims[2] * outputDims[3];
++    const std::size_t kernelSize = kernelDims[0] * kernelDims[1];
++
++    // A channel has its own weights: the channels are independent
++#ifdef _OPENMP
++#pragma omp parallel for if (inputDims[1] >= 16)
++#endif
++    for (int ch = 0; ch < static_cast<int>(inputDims[1]); ++ch) {
++        const T *weight = weights + ch * kernelSize;
++        T *gradWeight = gradWeights + ch * kernelSize;
++
++        for (std::size_t batch = 0; batch < inputDims[0]; ++batch) {
++            const std::size_t channel = batch * inputDims[1] + ch;
++            const T *in = input + channel * inputSize;
++            T *gradIn = gradInput + channel * inputSize;
++            const T *gradOut = gradOutput + channel * outputSize;
++
++            for (std::size_t ox = 0; ox < outputDims[2]; ++ox) {
++                for (std::size_t oy = 0; oy < outputDims[3]; ++oy) {
++                    const T grad = gradOut[ox * outputDims[3] + oy];
++                    if (gradBiases != nullptr) {
++                        gradBiases[ch] += grad;
++                    }
++                    for (std::size_t sx = 0; sx < kernelDims[0]; ++sx) {
++                        const std::size_t ix =
++                            ox * strideDims[0] + sx * dilationDims[0];
++                        for (std::size_t sy = 0; sy < kernelDims[1]; ++sy) {
++                            const std::size_t iy =
++                                oy * strideDims[1] + sy * dilationDims[1];
++                            const std::size_t iIndex = ix * inputDims[3] + iy;
++                            const std::size_t wIndex = sx * kernelDims[1] + sy;
++                            gradIn[iIndex] += weight[wIndex] * grad;
++                            gradWeight[wIndex] += in[iIndex] * grad;
++                        }
++                    }
++                }
++            }
++        }
++    }
++}
++
+ // Kernels registration to implementation entry point
+ REGISTRAR(
+     ConvDepthWiseImpl2D_cpu,
+     {{DataType::Any, DataFormat::NCHW}, {DataType::Float32, DataFormat::NCHW}},
+     {ProdConso::inPlaceModel,
+      Aidge::ConvDepthWiseImpl2D_cpu_forward_kernel<float, float, float, float>,
+-     nullptr});
++     Aidge::ConvDepthWiseImpl2D_cpu_backward_kernel<float>});
+ REGISTRAR(ConvDepthWiseImpl2D_cpu,
+           {{DataType::Any, DataFormat::NCHW},
+            {DataType::Int32, DataFormat::NCHW}},
+@@ -366,7 +498,7 @@ REGISTRAR(
+     {ProdConso::inPlaceModel,
+      Aidge::
+          ConvDepthWiseImpl2D_cpu_forward_kernel<double, double, double, double>,
+-     nullptr});
++     Aidge::ConvDepthWiseImpl2D_cpu_backward_kernel<double>});
+ } // namespace Aidge
+ 
+ #endif /* AIDGE_CPU_OPERATOR_CONVDEPTHWISEIMPL_KERNELS_H_ */
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ConvImpl_kernels.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ConvImpl_kernels.hpp
+index 71a054d6dc2029b4c6966ea92e09e31595ce544e..e43ff3e87b42d21b5af50da43d57a941473b67d7 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ConvImpl_kernels.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ConvImpl_kernels.hpp
+@@ -780,23 +780,27 @@ void conv2DBackwardInput(const array<DimSize_t, 2> &stride,
+                     auto iX = oX * stride[0];
+                     iOffset[2] = (iX * iStrides[2]) + iOffset[1];
+ 
+-                    for (DimSize_t oY = 0; oY < oDims[3]; ++oY) {
+-                        auto oIdx = oOffset[2] + oY;
+-
+-                        auto iY = oY * stride[1];
+-                        auto iIdx = iOffset[2] + iY;
+-
+-                        for (DimSize_t kX = 0; kX < kDims[0]; ++kX) {
+-                            auto kDilX = kX * dilation[0];
+-                            auto iDilKXOffset = kDilX * iStrides[2];
+-
+-                            kOffset[2] = (kX * kStrides[2]) + kOffset[1];
+-
+-                            for (DimSize_t kY = 0; kY < kDims[1]; ++kY) {
+-                                auto kDilY = kY * dilation[1];
+-
+-                                iGrad[iIdx + iDilKXOffset + kDilY] +=
+-                                    weights[kOffset[2] + kY] * oGrad[oIdx];
++                    for (DimSize_t kX = 0; kX < kDims[0]; ++kX) {
++                        kOffset[2] = (kX * kStrides[2]) + kOffset[1];
++                        const auto iRow =
++                            iOffset[2] + kX * dilation[0] * iStrides[2];
++
++                        for (DimSize_t kY = 0; kY < kDims[1]; ++kY) {
++                            // One weight on the whole output row: this inner
++                            // loop can be vectorized
++                            const W weight = weights[kOffset[2] + kY];
++                            const O *__restrict oRow = oGrad + oOffset[2];
++                            I *__restrict iPtr =
++                                iGrad + iRow + kY * dilation[1];
++
++                            if (stride[1] == 1) {
++                                for (DimSize_t oY = 0; oY < oDims[3]; ++oY) {
++                                    iPtr[oY] += weight * oRow[oY];
++                                }
++                            } else {
++                                for (DimSize_t oY = 0; oY < oDims[3]; ++oY) {
++                                    iPtr[oY * stride[1]] += weight * oRow[oY];
++                                }
+                             }
+                         }
+                     }
+@@ -806,6 +810,45 @@ void conv2DBackwardInput(const array<DimSize_t, 2> &stride,
+     }
+ }
+ 
++/**
++ * @brief Sum of the products of an input row (read with a stride) and an
++ * output gradient row.
++ * Independent partial sums are used, so that the loop can be vectorized
++ * without changing the floating point rules of the compiler.
++ */
++template <class W, class I, class O>
++inline W convBackwardDot(const I *__restrict input,
++                         const DimSize_t stride,
++                         const O *__restrict oGrad,
++                         const DimSize_t size)
++{
++    constexpr DimSize_t NB_SUMS = 8;
++    W sums[NB_SUMS] = {};
++    DimSize_t i = 0;
++    if (stride == 1) {
++        for (; i + NB_SUMS <= size; i += NB_SUMS) {
++            for (DimSize_t s = 0; s < NB_SUMS; ++s) {
++                sums[s] += input[i + s] * oGrad[i + s];
++            }
++        }
++    } else {
++        for (; i + NB_SUMS <= size; i += NB_SUMS) {
++            for (DimSize_t s = 0; s < NB_SUMS; ++s) {
++                sums[s] += input[(i + s) * stride] * oGrad[i + s];
++            }
++        }
++    }
++    for (; i < size; ++i) {
++        sums[0] += input[i * stride] * oGrad[i];
++    }
++
++    W total = sums[0];
++    for (DimSize_t s = 1; s < NB_SUMS; ++s) {
++        total += sums[s];
++    }
++    return total;
++}
++
+ /**
+  * @brief computes weight backpropagation for conv2D operation
+  * @note INPUT & OUTPUT convention is the same as in the
+@@ -873,6 +916,7 @@ void conv2DBackwardWeights(const array<DimSize_t, 4> &iDims,
+                     kOffsets[2] = kX * kStrides[2] + kOffsets[1];
+                     for (DimSize_t kY = 0; kY < kDim[1]; ++kY) {
+ 
++                        W acc = W(0);
+                         for (DimSize_t oX = 0; oX < oDims[2]; ++oX) {
+                             const DimSize_t iX =
+                                 oX * stride[0] + kX * dilation[0];
+@@ -880,15 +924,14 @@ void conv2DBackwardWeights(const array<DimSize_t, 4> &iDims,
+                             oOffsets[2] = oX * oStrides[2] + oOffsets[1];
+                             iOffsets[2] = iX * iStrides[2] + iOffsets[1];
+ 
+-                            for (DimSize_t oY = 0; oY < oDims[3]; ++oY) {
+-                                const DimSize_t iY =
+-                                    oY * stride[1] + kY * dilation[1];
++                            const O *__restrict oRow = oGrad + oOffsets[2];
++                            const I *__restrict iPtr =
++                                input + iOffsets[2] + kY * dilation[1];
+ 
+-                                weightsGrad[kOffsets[2] + kY] +=
+-                                    input[iOffsets[2] + iY] *
+-                                    oGrad[oOffsets[2] + oY];
+-                            }
++                            acc += convBackwardDot<W>(
++                                iPtr, stride[1], oRow, oDims[3]);
+                         }
++                        weightsGrad[kOffsets[2] + kY] += acc;
+                     }
+                 }
+             }
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/DropoutImpl.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/DropoutImpl.hpp
+index 0f982f71eafd91e6135636dce994a752ae5a87c5..ed8539549b6780c37c55cb379cde4d9da699619b 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/DropoutImpl.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/DropoutImpl.hpp
+@@ -22,7 +22,8 @@ namespace Aidge {
+ // Operator implementation entry point for the backend
+ using DropoutImpl_cpu = OperatorImpl_cpu<
+     Dropout_Op,
+-    void(float, std::size_t, unsigned int, const void *, void *, void *)>;
++    void(float, std::size_t, unsigned int, const void *, void *, void *),
++    void(float, std::size_t, const void *, const void *, void *)>;
+ 
+ // Implementation entry point registration to Operator
+ REGISTRAR(Dropout_Op, "cpu", Aidge::DropoutImpl_cpu::create);
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/DropoutImpl_kernels.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/DropoutImpl_kernels.hpp
+index 62a6fddc751ecaade577b9b0f96f365f806173e5..7f63eb66e361b7d9b2984bf551b19ae860772955 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/DropoutImpl_kernels.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/DropoutImpl_kernels.hpp
+@@ -82,6 +82,47 @@ void DropoutImpl_cpu_test_forward_kernel(float probability,
+     }
+ }
+ 
++template <DataType DT>
++void DropoutImpl_cpu_training_backward_kernel(float probability,
++                                              std::size_t nb_elements,
++                                              const void *mask_,
++                                              const void *grad_output_,
++                                              void *grad_input_)
++{
++    IF_TRACY(ZoneScoped);
++    using T = cpptype_t<DT>;
++    const bool *mask = static_cast<const bool *>(mask_);
++    const T *grad_output = static_cast<const T *>(grad_output_);
++    T *grad_input = static_cast<T *>(grad_input_);
++
++    // Same scale as in the forward
++    const double scale = 1.0 / static_cast<double>(1.0f - probability);
++
++    for (std::size_t i = 0; i < nb_elements; ++i) {
++        if (mask[i]) {
++            grad_input[i] +=
++                static_cast<T>(static_cast<double>(grad_output[i]) * scale);
++        }
++    }
++}
++
++template <DataType DT>
++void DropoutImpl_cpu_test_backward_kernel(float /*probability*/,
++                                          std::size_t nb_elements,
++                                          const void * /*mask_*/,
++                                          const void *grad_output_,
++                                          void *grad_input_)
++{
++    IF_TRACY(ZoneScoped);
++    using T = cpptype_t<DT>;
++    const T *grad_output = static_cast<const T *>(grad_output_);
++    T *grad_input = static_cast<T *>(grad_input_);
++
++    for (std::size_t i = 0; i < nb_elements; ++i) {
++        grad_input[i] += grad_output[i];
++    }
++}
++
+ REGISTRAR(DropoutImpl_cpu,
+           {{DataType::Float16, DataType::Any, DataType::Boolean},
+            {DataType::Float16, DataType::Boolean},
+@@ -89,7 +130,7 @@ REGISTRAR(DropoutImpl_cpu,
+                                                future_std::any(true)}}))}},
+           {ProdConso::defaultModel,
+            DropoutImpl_cpu_training_forward_kernel<DataType::Float16>,
+-           nullptr});
++           DropoutImpl_cpu_training_backward_kernel<DataType::Float16>});
+ REGISTRAR(DropoutImpl_cpu,
+           {{DataType::Float32, DataType::Any, DataType::Boolean},
+            {DataType::Float32, DataType::Boolean},
+@@ -97,7 +138,7 @@ REGISTRAR(DropoutImpl_cpu,
+                                                future_std::any(true)}}))}},
+           {ProdConso::defaultModel,
+            DropoutImpl_cpu_training_forward_kernel<DataType::Float32>,
+-           nullptr});
++           DropoutImpl_cpu_training_backward_kernel<DataType::Float32>});
+ REGISTRAR(DropoutImpl_cpu,
+           {{DataType::Float64, DataType::Any, DataType::Boolean},
+            {DataType::Float64, DataType::Boolean},
+@@ -105,7 +146,7 @@ REGISTRAR(DropoutImpl_cpu,
+                                                future_std::any(true)}}))}},
+           {ProdConso::defaultModel,
+            DropoutImpl_cpu_training_forward_kernel<DataType::Float64>,
+-           nullptr});
++           DropoutImpl_cpu_training_backward_kernel<DataType::Float64>});
+ REGISTRAR(DropoutImpl_cpu,
+           {{DataType::Float16, DataType::Any, DataType::Boolean},
+            {DataType::Float16, DataType::Boolean},
+@@ -113,7 +154,7 @@ REGISTRAR(DropoutImpl_cpu,
+                                                future_std::any(false)}}))}},
+           {ProdConso::defaultModel,
+            DropoutImpl_cpu_test_forward_kernel<DataType::Float16>,
+-           nullptr});
++           DropoutImpl_cpu_test_backward_kernel<DataType::Float16>});
+ REGISTRAR(DropoutImpl_cpu,
+           {{DataType::Float32, DataType::Any, DataType::Boolean},
+            {DataType::Float32, DataType::Boolean},
+@@ -121,7 +162,7 @@ REGISTRAR(DropoutImpl_cpu,
+                                                future_std::any(false)}}))}},
+           {ProdConso::defaultModel,
+            DropoutImpl_cpu_test_forward_kernel<DataType::Float32>,
+-           nullptr});
++           DropoutImpl_cpu_test_backward_kernel<DataType::Float32>});
+ REGISTRAR(DropoutImpl_cpu,
+           {{DataType::Float64, DataType::Any, DataType::Boolean},
+            {DataType::Float64, DataType::Boolean},
+@@ -129,7 +170,7 @@ REGISTRAR(DropoutImpl_cpu,
+                                                future_std::any(false)}}))}},
+           {ProdConso::defaultModel,
+            DropoutImpl_cpu_test_forward_kernel<DataType::Float64>,
+-           nullptr});
++           DropoutImpl_cpu_test_backward_kernel<DataType::Float64>});
+ 
+ } // namespace Aidge
+ 
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ErfImpl.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ErfImpl.hpp
+index a06fc626a9b11a5c1c211259854ef4f3eb5a2cc3..87e992c34ba70aea82e5b6e6ab1f0a01d44701c1 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ErfImpl.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ErfImpl.hpp
+@@ -22,8 +22,10 @@
+ 
+ namespace Aidge {
+ // Operator implementation entry point for the backend
+-using ErfImpl_cpu =
+-    OperatorImpl_cpu<Erf_Op, void(const std::size_t, const void *, void *)>;
++using ErfImpl_cpu = OperatorImpl_cpu<
++    Erf_Op,
++    void(const std::size_t, const void *, void *),
++    void(const std::size_t, const void *, const void *, void *)>;
+ 
+ // Implementation entry point registration to Operator
+ REGISTRAR(Erf_Op, "cpu", Aidge::ErfImpl_cpu::create);
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ErfImpl_kernels.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ErfImpl_kernels.hpp
+index 4c5e22a9b8272d73d96c394a85de7757ed42a1fd..c83aa8d0c7df6431ecbb9a500fb289bead918d05 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ErfImpl_kernels.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ErfImpl_kernels.hpp
+@@ -35,17 +35,37 @@ void ErfImpl_cpu_forward_kernel(std::size_t inputLength,
+     }
+ }
+ 
++template <class T>
++void ErfImpl_cpu_backward_kernel(std::size_t inputLength,
++                                 const void *input_,
++                                 const void *gradOutput_,
++                                 void *gradInput_)
++{
++    IF_TRACY(ZoneScoped);
++
++    const T *input = static_cast<const T *>(input_);
++    const T *gradOutput = static_cast<const T *>(gradOutput_);
++    T *gradInput = static_cast<T *>(gradInput_);
++
++    // 2 / sqrt(pi)
++    constexpr T scale = static_cast<T>(1.12837916709551257390);
++
++    for (std::size_t i = 0; i < inputLength; ++i) {
++        gradInput[i] += scale * std::exp(-input[i] * input[i]) * gradOutput[i];
++    }
++}
++
+ // Kernels registration to implementation entry point
+ REGISTRAR(ErfImpl_cpu,
+           {DataType::Float32},
+           {ProdConso::inPlaceModel,
+            Aidge::ErfImpl_cpu_forward_kernel<float, float>,
+-           nullptr});
++           Aidge::ErfImpl_cpu_backward_kernel<float>});
+ REGISTRAR(ErfImpl_cpu,
+           {DataType::Float64},
+           {ProdConso::inPlaceModel,
+            Aidge::ErfImpl_cpu_forward_kernel<double, double>,
+-           nullptr});
++           Aidge::ErfImpl_cpu_backward_kernel<double>});
+ REGISTRAR(ErfImpl_cpu,
+           {DataType::Int32},
+           {ProdConso::inPlaceModel,
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/GlobalAveragePoolingImpl.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/GlobalAveragePoolingImpl.hpp
+index 9ba1d03b34c58157e4a173753f4b90b0ee48826a..482b962d9f86111e812e92b7516fae93d40f888b 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/GlobalAveragePoolingImpl.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/GlobalAveragePoolingImpl.hpp
+@@ -23,7 +23,8 @@ namespace Aidge {
+ // Operator implementation entry point for the backend
+ using GlobalAveragePoolingImpl_cpu = OperatorImpl_cpu<
+     GlobalAveragePooling_Op,
+-    void(RoundingMode, const std::shared_ptr<Tensor> &, void *)>;
++    void(RoundingMode, const std::shared_ptr<Tensor> &, void *),
++    void(const std::vector<DimSize_t> &, const void *, void *)>;
+ 
+ // Implementation entry point registration to Operator
+ REGISTRAR(GlobalAveragePooling_Op,
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/GlobalAveragePoolingImpl_kernels.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/GlobalAveragePoolingImpl_kernels.hpp
+index 362ad322b4c33debde175f51e6162fc2c4423e67..98f470adbf44837a0686d8133ad5fc7e2857a0a8 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/GlobalAveragePoolingImpl_kernels.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/GlobalAveragePoolingImpl_kernels.hpp
+@@ -122,19 +122,50 @@ void GlobalAveragePoolingImpl_cpu_forward_kernel(
+     }
+ }
+ 
++template <DataType DT_I, DataType DT_O = DT_I>
++void GlobalAveragePoolingImpl_cpu_backward_kernel(
++    const std::vector<DimSize_t> &dims,
++    const void *gradOutput_,
++    void *gradInput_)
++{
++    IF_TRACY(ZoneScoped);
++
++    using I = cpptype_t<DT_I>;
++    using O = cpptype_t<DT_O>;
++    const O *gradOutput = static_cast<const O *>(gradOutput_);
++    I *gradInput = static_cast<I *>(gradInput_);
++
++    const DimSize_t nbChannels = dims[0] * dims[1];
++    const DimSize_t channelSize =
++        std::accumulate(dims.begin() + 2,
++                        dims.end(),
++                        std::size_t(1),
++                        std::multiplies<std::size_t>());
++
++    // Each element of a channel has the same weight in the average
++    for (std::size_t channel = 0; channel < nbChannels; ++channel) {
++        const I grad =
++            static_cast<I>(gradOutput[channel]) / static_cast<I>(channelSize);
++        I *gradChannel = gradInput + channel * channelSize;
++        for (std::size_t i = 0; i < channelSize; ++i) {
++            gradChannel[i] += grad;
++        }
++    }
++}
++
+ // Kernels registration to implementation entry point
+ REGISTRAR(
+     GlobalAveragePoolingImpl_cpu,
+     {DataType::Float32},
+     {ProdConso::defaultModel,
+      Aidge::GlobalAveragePoolingImpl_cpu_forward_kernel<DataType::Float32>,
+-     nullptr});
++     Aidge::GlobalAveragePoolingImpl_cpu_backward_kernel<DataType::Float32>});
+ REGISTRAR(
+     GlobalAveragePoolingImpl_cpu,
+     {DataType::Float64},
+     {ProdConso::defaultModel,
+      Aidge::GlobalAveragePoolingImpl_cpu_forward_kernel<DataType::Float64>,
+-     nullptr});
++     Aidge::GlobalAveragePoolingImpl_cpu_backward_kernel<DataType::Float64>});
+ REGISTRAR(GlobalAveragePoolingImpl_cpu,
+           {DataType::Int32},
+           {ProdConso::defaultModel,
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/MatMulImpl.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/MatMulImpl.hpp
+index e9b8920b5d7bcba9c9de9a13e514e4d890ecce41..c1ca341a885b1624c72d1783fe87b9d02fd996f7 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/MatMulImpl.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/MatMulImpl.hpp
+@@ -30,6 +30,14 @@ using MatMulImpl_cpu = OperatorImpl_cpu<MatMul_Op,
+                                              const std::size_t,
+                                              const void *,
+                                              const void *,
++                                             void *),
++                                        void(const std::size_t,
++                                             const std::size_t,
++                                             const std::size_t,
++                                             const void *,
++                                             const void *,
++                                             const void *,
++                                             void *,
+                                              void *)>;
+ 
+ // Implementation entry point registration to Operator
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/MatMulImpl_kernels.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/MatMulImpl_kernels.hpp
+index 877947db9b3fabb2c52cbe263126af5e4e5e2568..9a91866bef96d869649bb2a5bcb76e8958651e36 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/MatMulImpl_kernels.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/MatMulImpl_kernels.hpp
+@@ -47,17 +47,49 @@ void MatMulImpl_cpu_forward_kernel(const std::size_t n,
+     }
+ }
+ 
++template <class I, class O>
++void MatMulImpl_cpu_backward_kernel(const std::size_t n,
++                                    const std::size_t k,
++                                    const std::size_t m,
++                                    const void *input1_,
++                                    const void *input2_,
++                                    const void *gradOutput_,
++                                    void *gradInput1_,
++                                    void *gradInput2_)
++{
++    IF_TRACY(ZoneScoped);
++    const I *input1 = static_cast<const I *>(input1_);
++    const I *input2 = static_cast<const I *>(input2_);
++    const O *gradOutput = static_cast<const O *>(gradOutput_);
++    I *gradInput1 = static_cast<I *>(gradInput1_);
++    I *gradInput2 = static_cast<I *>(gradInput2_);
++
++    // gradInput1 += gradOutput * transpose(input2)
++    // gradInput2 += transpose(input1) * gradOutput
++    for (std::size_t i = 0; i < n; ++i) {
++        for (std::size_t l = 0; l < k; ++l) {
++            I sum = 0;
++            for (std::size_t j = 0; j < m; ++j) {
++                const I grad = static_cast<I>(gradOutput[i * m + j]);
++                sum += grad * input2[l * m + j];
++                gradInput2[l * m + j] += input1[i * k + l] * grad;
++            }
++            gradInput1[i * k + l] += sum;
++        }
++    }
++}
++
+ // Kernels registration to implementation entry point
+ REGISTRAR(MatMulImpl_cpu,
+           {DataType::Float32},
+           {ProdConso::defaultModel,
+            Aidge::MatMulImpl_cpu_forward_kernel<float, float>,
+-           nullptr});
++           Aidge::MatMulImpl_cpu_backward_kernel<float, float>});
+ REGISTRAR(MatMulImpl_cpu,
+           {DataType::Float64},
+           {ProdConso::defaultModel,
+            Aidge::MatMulImpl_cpu_forward_kernel<double, double>,
+-           nullptr});
++           Aidge::MatMulImpl_cpu_backward_kernel<double, double>});
+ REGISTRAR(MatMulImpl_cpu,
+           {DataType::Int32},
+           {ProdConso::defaultModel,
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMaxImpl.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMaxImpl.hpp
+index d8dad4d3b3a83e224c7c38231eac7237953fd608..92b493779dc1730ba73e1bb3fa5de87cdca4384f 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMaxImpl.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMaxImpl.hpp
+@@ -29,6 +29,12 @@ using ReduceMaxImpl_cpu =
+                           DimSize_t,
+                           const std::vector<DimSize_t> &,
+                           const void *,
++                          void *),
++                     void(const std::vector<std::int32_t> &,
++                          const std::vector<DimSize_t> &,
++                          const void *,
++                          const void *,
++                          const void *,
+                           void *)>;
+ 
+ // Implementation entry point registration to Operator
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMaxImpl_kernels.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMaxImpl_kernels.hpp
+index 6985b36d5595a090f553200ef41fcaf413fe6dc5..c363992b93209b14b6f23c3a99a23910efea420d 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMaxImpl_kernels.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMaxImpl_kernels.hpp
+@@ -12,6 +12,7 @@
+ #ifndef AIDGE_CPU_OPERATOR_REDUCEMAXIMPL_KERNELS_H_
+ #define AIDGE_CPU_OPERATOR_REDUCEMAXIMPL_KERNELS_H_
+ 
++#include "aidge/backend/cpu/data/Broadcasting.hpp"
+ #include "aidge/backend/cpu/operator/ReduceMaxImpl.hpp"
+ #include "aidge/data/Data.hpp"
+ #include "aidge/operator/ReduceMax.hpp"
+@@ -139,17 +140,71 @@ void ReduceMaxImpl_cpu_forward_kernel(const std::vector<std::int32_t> &axes,
+     }
+ }
+ 
++/**
++ * @brief Backward kernel of ReduceMax on CPU backend.
++ * The gradient goes to the elements equal to the maximum. When several elements
++ * of a reduced group are equal to it, they share the gradient equally.
++ */
++template <class I, class O>
++void ReduceMaxImpl_cpu_backward_kernel(const std::vector<std::int32_t> &axes,
++                                       const std::vector<DimSize_t> &inputDims,
++                                       const void *input_,
++                                       const void *output_,
++                                       const void *gradOutput_,
++                                       void *gradInput_)
++{
++    IF_TRACY(ZoneScoped);
++
++    const I *input = static_cast<const I *>(input_);
++    const O *output = static_cast<const O *>(output_);
++    const O *gradOutput = static_cast<const O *>(gradOutput_);
++    I *gradInput = static_cast<I *>(gradInput_);
++
++    // Dimensions of the output when the reduced dimensions are kept
++    std::vector<DimSize_t> outputDims = inputDims;
++    for (const auto axis : axes) {
++        outputDims[axis] = 1;
++    }
++
++    const auto nbElements = [](const std::vector<DimSize_t> &dims) {
++        return std::accumulate(dims.cbegin(),
++                               dims.cend(),
++                               std::size_t(1),
++                               std::multiplies<std::size_t>());
++    };
++    const std::size_t inputSize = nbElements(inputDims);
++
++    // Number of elements equal to the maximum, for each output
++    std::vector<std::size_t> idxOutput(inputSize);
++    std::vector<std::size_t> nbEqual(nbElements(outputDims), 0);
++    for (std::size_t i = 0; i < inputSize; ++i) {
++        idxOutput[i] =
++            getFlattenedIndex(outputDims, getMultiDimIndices(inputDims, i));
++        if (input[i] == output[idxOutput[i]]) {
++            ++nbEqual[idxOutput[i]];
++        }
++    }
++
++    for (std::size_t i = 0; i < inputSize; ++i) {
++        const std::size_t o = idxOutput[i];
++        if (input[i] == output[o]) {
++            gradInput[i] +=
++                static_cast<I>(gradOutput[o] / static_cast<O>(nbEqual[o]));
++        }
++    }
++}
++
+ // Kernels registration to implementation entry point
+ REGISTRAR(ReduceMaxImpl_cpu,
+           {{DataType::Float32, DataType::Any}, {DataType::Float32}},
+           {ProdConso::inPlaceModel,
+            Aidge::ReduceMaxImpl_cpu_forward_kernel<float, float>,
+-           nullptr});
++           Aidge::ReduceMaxImpl_cpu_backward_kernel<float, float>});
+ REGISTRAR(ReduceMaxImpl_cpu,
+           {{DataType::Float64, DataType::Any}, {DataType::Float64}},
+           {ProdConso::inPlaceModel,
+            Aidge::ReduceMaxImpl_cpu_forward_kernel<double, double>,
+-           nullptr});
++           Aidge::ReduceMaxImpl_cpu_backward_kernel<double, double>});
+ REGISTRAR(ReduceMaxImpl_cpu,
+           {{DataType::Int32, DataType::Any}, {DataType::Int32}},
+           {ProdConso::inPlaceModel,
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMeanImpl.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMeanImpl.hpp
+index 1f6352289ea88f6db5480f11a406115c5d879eb5..9c340d57cd274e1c0c973891f2966026d58ac4b8 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMeanImpl.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMeanImpl.hpp
+@@ -28,6 +28,10 @@ using ReduceMeanImpl_cpu =
+                      void(const std::vector<std::int32_t> &,
+                           DimSize_t,
+                           RoundingMode,
++                          const std::vector<DimSize_t> &,
++                          const void *,
++                          void *),
++                     void(const std::vector<std::int32_t> &,
+                           const std::vector<DimSize_t> &,
+                           const void *,
+                           void *)>;
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMeanImpl_kernels.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMeanImpl_kernels.hpp
+index ec8f432e611d7f8a6dae416cbc64b26cd8bce3d2..81868cd48843093f94e9eca6f74337ec837ea6b1 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMeanImpl_kernels.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMeanImpl_kernels.hpp
+@@ -12,6 +12,7 @@
+ #ifndef AIDGE_CPU_OPERATOR_REDUCEMEANIMPL_KERNELS_H_
+ #define AIDGE_CPU_OPERATOR_REDUCEMEANIMPL_KERNELS_H_
+ 
++#include "aidge/backend/cpu/data/Broadcasting.hpp"
+ #include "aidge/backend/cpu/data/SumFitsInt64.hpp"
+ #include "aidge/backend/cpu/operator/ReduceMeanImpl.hpp"
+ #include "aidge/data/Data.hpp"
+@@ -224,17 +225,51 @@ void ReduceMeanImpl_cpu_forward_kernel(const std::vector<std::int32_t> &axes,
+     }
+ }
+ 
++template <class I, class O>
++void ReduceMeanImpl_cpu_backward_kernel(const std::vector<std::int32_t> &axes,
++                                        const std::vector<DimSize_t> &inputDims,
++                                        const void *gradOutput_,
++                                        void *gradInput_)
++{
++    IF_TRACY(ZoneScoped);
++
++    const O *gradOutput = static_cast<const O *>(gradOutput_);
++    I *gradInput = static_cast<I *>(gradInput_);
++
++    // Dimensions of the output when the reduced dimensions are kept
++    std::vector<DimSize_t> outputDims = inputDims;
++    std::size_t nbReduced = 1;
++    for (const auto axis : axes) {
++        nbReduced *= inputDims[axis];
++        outputDims[axis] = 1;
++    }
++
++    const std::size_t inputSize =
++        std::accumulate(inputDims.cbegin(),
++                        inputDims.cend(),
++                        std::size_t(1),
++                        std::multiplies<std::size_t>());
++
++    // Each reduced element has the same weight in the mean
++    for (std::size_t i = 0; i < inputSize; ++i) {
++        const auto idxOutput =
++            getFlattenedIndex(outputDims, getMultiDimIndices(inputDims, i));
++        gradInput[i] +=
++            static_cast<I>(gradOutput[idxOutput]) / static_cast<I>(nbReduced);
++    }
++}
++
+ // Kernels registration to implementation entry point
+ REGISTRAR(ReduceMeanImpl_cpu,
+           {{DataType::Float32, DataType::Any}, {DataType::Float32}},
+           {ProdConso::inPlaceModel,
+            Aidge::ReduceMeanImpl_cpu_forward_kernel<float, float>,
+-           nullptr});
++           Aidge::ReduceMeanImpl_cpu_backward_kernel<float, float>});
+ REGISTRAR(ReduceMeanImpl_cpu,
+           {{DataType::Float64, DataType::Any}, {DataType::Float64}},
+           {ProdConso::inPlaceModel,
+            Aidge::ReduceMeanImpl_cpu_forward_kernel<double, double>,
+-           nullptr});
++           Aidge::ReduceMeanImpl_cpu_backward_kernel<double, double>});
+ REGISTRAR(ReduceMeanImpl_cpu,
+           {{DataType::Int32, DataType::Any}, {DataType::Int32}},
+           {ProdConso::inPlaceModel,
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMinImpl.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMinImpl.hpp
+index 8cd03a33fd532ffb531b6b35c0654f5a2cbfe73c..4aa1624424bb04505449adb90473e2b1b2df2a84 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMinImpl.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMinImpl.hpp
+@@ -29,6 +29,12 @@ using ReduceMinImpl_cpu =
+                           DimSize_t,
+                           const std::vector<DimSize_t> &,
+                           const void *,
++                          void *),
++                     void(const std::vector<std::int32_t> &,
++                          const std::vector<DimSize_t> &,
++                          const void *,
++                          const void *,
++                          const void *,
+                           void *)>;
+ 
+ // Implementation entry point registration to Operator
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMinImpl_kernels.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMinImpl_kernels.hpp
+index b45dc596adf979b2b6b8445d2ce97bc0c024345b..c9094294cc2bccd96ed3c584eccd3d4815e54c5e 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMinImpl_kernels.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceMinImpl_kernels.hpp
+@@ -12,6 +12,7 @@
+ #ifndef AIDGE_CPU_OPERATOR_REDUCEMINIMPL_KERNELS_H_
+ #define AIDGE_CPU_OPERATOR_REDUCEMINIMPL_KERNELS_H_
+ 
++#include "aidge/backend/cpu/data/Broadcasting.hpp"
+ #include "aidge/backend/cpu/operator/ReduceMinImpl.hpp"
+ #include "aidge/data/Data.hpp"
+ #include "aidge/operator/ReduceMin.hpp"
+@@ -139,17 +140,71 @@ void ReduceMinImpl_cpu_forward_kernel(const std::vector<std::int32_t> &axes,
+     }
+ }
+ 
++/**
++ * @brief Backward kernel of ReduceMin on CPU backend.
++ * The gradient goes to the elements equal to the minimum. When several elements
++ * of a reduced group are equal to it, they share the gradient equally.
++ */
++template <class I, class O>
++void ReduceMinImpl_cpu_backward_kernel(const std::vector<std::int32_t> &axes,
++                                       const std::vector<DimSize_t> &inputDims,
++                                       const void *input_,
++                                       const void *output_,
++                                       const void *gradOutput_,
++                                       void *gradInput_)
++{
++    IF_TRACY(ZoneScoped);
++
++    const I *input = static_cast<const I *>(input_);
++    const O *output = static_cast<const O *>(output_);
++    const O *gradOutput = static_cast<const O *>(gradOutput_);
++    I *gradInput = static_cast<I *>(gradInput_);
++
++    // Dimensions of the output when the reduced dimensions are kept
++    std::vector<DimSize_t> outputDims = inputDims;
++    for (const auto axis : axes) {
++        outputDims[axis] = 1;
++    }
++
++    const auto nbElements = [](const std::vector<DimSize_t> &dims) {
++        return std::accumulate(dims.cbegin(),
++                               dims.cend(),
++                               std::size_t(1),
++                               std::multiplies<std::size_t>());
++    };
++    const std::size_t inputSize = nbElements(inputDims);
++
++    // Number of elements equal to the minimum, for each output
++    std::vector<std::size_t> idxOutput(inputSize);
++    std::vector<std::size_t> nbEqual(nbElements(outputDims), 0);
++    for (std::size_t i = 0; i < inputSize; ++i) {
++        idxOutput[i] =
++            getFlattenedIndex(outputDims, getMultiDimIndices(inputDims, i));
++        if (input[i] == output[idxOutput[i]]) {
++            ++nbEqual[idxOutput[i]];
++        }
++    }
++
++    for (std::size_t i = 0; i < inputSize; ++i) {
++        const std::size_t o = idxOutput[i];
++        if (input[i] == output[o]) {
++            gradInput[i] +=
++                static_cast<I>(gradOutput[o] / static_cast<O>(nbEqual[o]));
++        }
++    }
++}
++
+ // Kernels registration to implementation entry point
+ REGISTRAR(ReduceMinImpl_cpu,
+           {{DataType::Float32, DataType::Any}, {DataType::Float32}},
+           {ProdConso::inPlaceModel,
+            Aidge::ReduceMinImpl_cpu_forward_kernel<float, float>,
+-           nullptr});
++           Aidge::ReduceMinImpl_cpu_backward_kernel<float, float>});
+ REGISTRAR(ReduceMinImpl_cpu,
+           {{DataType::Float64, DataType::Any}, {DataType::Float64}},
+           {ProdConso::inPlaceModel,
+            Aidge::ReduceMinImpl_cpu_forward_kernel<double, double>,
+-           nullptr});
++           Aidge::ReduceMinImpl_cpu_backward_kernel<double, double>});
+ REGISTRAR(ReduceMinImpl_cpu,
+           {{DataType::Int32, DataType::Any}, {DataType::Int32}},
+           {ProdConso::inPlaceModel,
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceSumImpl.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceSumImpl.hpp
+index 666bc05b3a3eb739d213a1dddc6a5937e8c14fae..de18a65ad19b6a8d81c6812fffff61ffb324aaa3 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceSumImpl.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceSumImpl.hpp
+@@ -28,6 +28,10 @@ using ReduceSumImpl_cpu =
+     OperatorImpl_cpu<ReduceSum_Op,
+                      void(const std::vector<std::int32_t> &,
+                           DimSize_t,
++                          const std::vector<DimSize_t> &,
++                          const void *,
++                          void *),
++                     void(const std::vector<std::int32_t> &,
+                           const std::vector<DimSize_t> &,
+                           const void *,
+                           void *)>;
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceSumImpl_kernels.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceSumImpl_kernels.hpp
+index 9772b344129d95f6bc3c5956762196c94a606f76..4fb96e3d2a635489b5dabe8f6c6ad489c0ba8668 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceSumImpl_kernels.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/ReduceSumImpl_kernels.hpp
+@@ -12,6 +12,7 @@
+ #ifndef AIDGE_CPU_OPERATOR_REDUCESUMIMPL_KERNELS_H_
+ #define AIDGE_CPU_OPERATOR_REDUCESUMIMPL_KERNELS_H_
+ 
++#include "aidge/backend/cpu/data/Broadcasting.hpp"
+ #include "aidge/backend/cpu/operator/ReduceSumImpl.hpp"
+ #include "aidge/data/Data.hpp"
+ #include "aidge/operator/ReduceSum.hpp"
+@@ -129,27 +130,57 @@ void ReduceSumImpl_cpu_forward_kernel(const std::vector<std::int32_t> &axes,
+     }
+ }
+ 
++template <class I, class O>
++void ReduceSumImpl_cpu_backward_kernel(const std::vector<std::int32_t> &axes,
++                                       const std::vector<DimSize_t> &inputDims,
++                                       const void *gradOutput_,
++                                       void *gradInput_)
++{
++    IF_TRACY(ZoneScoped);
++
++    const O *gradOutput = static_cast<const O *>(gradOutput_);
++    I *gradInput = static_cast<I *>(gradInput_);
++
++    // Dimensions of the output when the reduced dimensions are kept
++    std::vector<DimSize_t> outputDims = inputDims;
++    for (const auto axis : axes) {
++        outputDims[axis] = 1;
++    }
++
++    const std::size_t inputSize =
++        std::accumulate(inputDims.cbegin(),
++                        inputDims.cend(),
++                        std::size_t(1),
++                        std::multiplies<std::size_t>());
++
++    for (std::size_t i = 0; i < inputSize; ++i) {
++        const auto idxOutput =
++            getFlattenedIndex(outputDims, getMultiDimIndices(inputDims, i));
++        gradInput[i] += static_cast<I>(gradOutput[idxOutput]);
++    }
++}
++
+ // Kernels registration to implementation entry point
+ REGISTRAR(ReduceSumImpl_cpu,
+           {{DataType::Float32, DataType::Any}, {DataType::Float32}},
+           {ProdConso::inPlaceModel,
+            Aidge::ReduceSumImpl_cpu_forward_kernel<float, float>,
+-           nullptr});
++           Aidge::ReduceSumImpl_cpu_backward_kernel<float, float>});
+ REGISTRAR(ReduceSumImpl_cpu,
+           {{DataType::Float64, DataType::Any}, {DataType::Float64}},
+           {ProdConso::inPlaceModel,
+            Aidge::ReduceSumImpl_cpu_forward_kernel<double, double>,
+-           nullptr});
++           Aidge::ReduceSumImpl_cpu_backward_kernel<double, double>});
+ REGISTRAR(ReduceSumImpl_cpu,
+           {{DataType::Int32, DataType::Any}, {DataType::Int32}},
+           {ProdConso::inPlaceModel,
+            Aidge::ReduceSumImpl_cpu_forward_kernel<int32_t, int32_t>,
+-           nullptr});
++           Aidge::ReduceSumImpl_cpu_backward_kernel<int32_t, int32_t>});
+ REGISTRAR(ReduceSumImpl_cpu,
+           {{DataType::Int64, DataType::Any}, {DataType::Int64}},
+           {ProdConso::inPlaceModel,
+            Aidge::ReduceSumImpl_cpu_forward_kernel<int64_t, int64_t>,
+-           nullptr});
++           Aidge::ReduceSumImpl_cpu_backward_kernel<int64_t, int64_t>});
+ } // namespace Aidge
+ 
+ #endif /* AIDGE_CPU_OPERATOR_REDUCESUMIMPL_KERNELS_H_ */
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/SumImpl.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/SumImpl.hpp
+index 158255d9535605f0165661f34c1ac928acc12786..7ddb4302e4e2c44392c1e1197ddd248a4f9b8662 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/SumImpl.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/SumImpl.hpp
+@@ -30,7 +30,12 @@ using SumImpl_cpu =
+                           const std::vector<std::vector<std::size_t>> &,
+                           const std::size_t,
+                           const std::vector<std::size_t> &,
+-                          void *)>;
++                          void *),
++                     void(const std::vector<std::vector<std::size_t>> &,
++                          const std::size_t,
++                          const std::vector<std::size_t> &,
++                          const void *,
++                          const std::vector<void *> &)>;
+ 
+ // Implementation entry point registration to Operator
+ REGISTRAR(Sum_Op, "cpu", Aidge::SumImpl_cpu::create);
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/SumImpl_kernels.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/SumImpl_kernels.hpp
+index 0c6b300723c44ca56b42eae1348be1b40a0ab3dd..b55efc07bbd008c3814e5278d5f3d66609d9cc7b 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/SumImpl_kernels.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/SumImpl_kernels.hpp
+@@ -47,29 +47,59 @@ void SumImpl_cpu_forward_kernel(
+     }
+ }
+ 
++template <class I, class O>
++void SumImpl_cpu_backward_kernel(
++    const std::vector<std::vector<std::size_t>> &inputDims,
++    const std::size_t outputLength,
++    const std::vector<std::size_t> &outDims,
++    const void *gradOutput_,
++    const std::vector<void *> &gradInputs_)
++{
++    IF_TRACY(ZoneScoped);
++    const O *gradOutput = static_cast<const O *>(gradOutput_);
++
++    for (std::size_t iIndex = 0; iIndex < gradInputs_.size(); ++iIndex) {
++        I *gradInput = static_cast<I *>(gradInputs_[iIndex]);
++
++        if (inputDims[iIndex] == outDims) {
++            for (std::size_t i = 0; i < outputLength; ++i) {
++                gradInput[i] += static_cast<I>(gradOutput[i]);
++            }
++            continue;
++        }
++
++        // The gradient is summed along the broadcasted dimensions
++        for (std::size_t oIndex = 0; oIndex < outputLength; ++oIndex) {
++            const auto indexes = getMultiDimIndices(outDims, oIndex);
++            gradInput[getFlattenedIndex(inputDims[iIndex], indexes)] +=
++                static_cast<I>(gradOutput[oIndex]);
++        }
++    }
++}
++
+ // Kernels registration to implementation entry point
+ REGISTRAR(SumImpl_cpu,
+           {ImplSpec::IOSpec{DataType::Any},
+            ImplSpec::IOSpec{DataType::Float32}},
+           {ProdConso::inPlaceModel,
+            Aidge::SumImpl_cpu_forward_kernel<float, float>,
+-           nullptr});
++           Aidge::SumImpl_cpu_backward_kernel<float, float>});
+ REGISTRAR(SumImpl_cpu,
+           {ImplSpec::IOSpec{DataType::Any},
+            ImplSpec::IOSpec{DataType::Float64}},
+           {ProdConso::inPlaceModel,
+            Aidge::SumImpl_cpu_forward_kernel<double, double>,
+-           nullptr});
++           Aidge::SumImpl_cpu_backward_kernel<double, double>});
+ REGISTRAR(SumImpl_cpu,
+           {ImplSpec::IOSpec{DataType::Any}, ImplSpec::IOSpec{DataType::Int32}},
+           {ProdConso::inPlaceModel,
+            Aidge::SumImpl_cpu_forward_kernel<std::int32_t, std::int32_t>,
+-           nullptr});
++           Aidge::SumImpl_cpu_backward_kernel<std::int32_t, std::int32_t>});
+ REGISTRAR(SumImpl_cpu,
+           {ImplSpec::IOSpec{DataType::Any}, ImplSpec::IOSpec{DataType::Int64}},
+           {ProdConso::inPlaceModel,
+            Aidge::SumImpl_cpu_forward_kernel<std::int64_t, std::int64_t>,
+-           nullptr});
++           Aidge::SumImpl_cpu_backward_kernel<std::int64_t, std::int64_t>});
+ } // namespace Aidge
+ 
+ #endif /* AIDGE_CPU_OPERATOR_SUBIMPL_KERNELS_H_ */
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/TriluImpl.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/TriluImpl.hpp
+index 5afd4d1228bfcdfaebdceb0a356c56feaaff8bcf..22130a4033587458ced2147cd03bebc5d6826042 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/TriluImpl.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/TriluImpl.hpp
+@@ -26,6 +26,7 @@ namespace Aidge {
+ // Operator implementation entry point for the backend
+ using TriluImpl_cpu = OperatorImpl_cpu<
+     Trilu_Op,
++    void(bool, int64_t, const std::vector<DimSize_t> &, const void *, void *),
+     void(bool, int64_t, const std::vector<DimSize_t> &, const void *, void *)>;
+ 
+ // Implementation entry point registration to Operator
+diff --git a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/TriluImpl_kernels.hpp b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/TriluImpl_kernels.hpp
+index b22433e65c033980b0c20eaf14cbda9444d4d709..475d436b2c4794e5971d93045e9632a3501609f8 100644
+--- a/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/TriluImpl_kernels.hpp
++++ b/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/TriluImpl_kernels.hpp
+@@ -79,27 +79,60 @@ void TriluImpl_cpu_forward_kernel(bool upper,
+     }
+ }
+ 
++/**
++ * @brief Backward kernel of Trilu on CPU backend.
++ * The gradient of the kept elements is copied, the others have no gradient.
++ */
++template <class I, class O>
++void TriluImpl_cpu_backward_kernel(bool upper,
++                                   int64_t k,
++                                   const std::vector<DimSize_t> &inputDims,
++                                   const void *gradOutput_,
++                                   void *gradInput_)
++{
++    IF_TRACY(ZoneScoped);
++    const O *gradOutput = static_cast<const O *>(gradOutput_);
++    I *gradInput = static_cast<I *>(gradInput_);
++
++    const std::size_t size = std::accumulate(inputDims.cbegin(),
++                                             inputDims.cend(),
++                                             std::size_t(1),
++                                             std::multiplies<std::size_t>());
++
++    // Trilu operates on the last two dimensions.
++    const std::size_t rows = inputDims[inputDims.size() - 2];
++    const std::size_t cols = inputDims[inputDims.size() - 1];
++
++    for (std::size_t i = 0; i < size; ++i) {
++        const int64_t diagonal = static_cast<int64_t>(i % cols) -
++                                 static_cast<int64_t>((i / cols) % rows);
++        if (upper ? diagonal >= k : diagonal <= k) {
++            gradInput[i] += static_cast<I>(gradOutput[i]);
++        }
++    }
++}
++
+ // Kernels registration to implementation entry point
+ REGISTRAR(TriluImpl_cpu,
+           {{{DataType::Float32}, {DataType::Any}}, {{DataType::Float32}}},
+           {ProdConso::inPlaceModel,
+            Aidge::TriluImpl_cpu_forward_kernel<float, float>,
+-           nullptr});
++           Aidge::TriluImpl_cpu_backward_kernel<float, float>});
+ REGISTRAR(TriluImpl_cpu,
+           {{{DataType::Float64}, {DataType::Any}}, {{DataType::Float64}}},
+           {ProdConso::inPlaceModel,
+            Aidge::TriluImpl_cpu_forward_kernel<double, double>,
+-           nullptr});
++           Aidge::TriluImpl_cpu_backward_kernel<double, double>});
+ REGISTRAR(TriluImpl_cpu,
+           {{{DataType::Int32}, {DataType::Any}}, {{DataType::Int32}}},
+           {ProdConso::inPlaceModel,
+            Aidge::TriluImpl_cpu_forward_kernel<int32_t, int32_t>,
+-           nullptr});
++           Aidge::TriluImpl_cpu_backward_kernel<int32_t, int32_t>});
+ REGISTRAR(TriluImpl_cpu,
+           {{{DataType::Int64}, {DataType::Any}}, {{DataType::Int64}}},
+           {ProdConso::inPlaceModel,
+            Aidge::TriluImpl_cpu_forward_kernel<int64_t, int64_t>,
+-           nullptr});
++           Aidge::TriluImpl_cpu_backward_kernel<int64_t, int64_t>});
+ } // namespace Aidge
+ 
+ #endif /* AIDGE_CPU_OPERATOR_TRILUIMPL_KERNELS_H_ */
+diff --git a/aidge/aidge_backend_cpu/src/operator/AbsImpl.cpp b/aidge/aidge_backend_cpu/src/operator/AbsImpl.cpp
+index ab0c9e8dd367a9b6a9b4dbe4a3e371dba1ac4056..e7b50d293ecad87c8c28c36072c7beae95af69ac 100644
+--- a/aidge/aidge_backend_cpu/src/operator/AbsImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/AbsImpl.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include "aidge/backend/cpu/operator/AbsImpl.hpp"
+ 
++#include "aidge/backend/cpu/data/GetCPUPtr.h"
+ #include "aidge/backend/cpu/operator/AbsImpl_kernels.hpp"
+ #include "aidge/data/Tensor.hpp"
+ #include "aidge/operator/Abs.hpp"
+@@ -39,7 +40,22 @@ template <> void Aidge::AbsImpl_cpu::forward()
+ template <> void Aidge::AbsImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for Abs_Op on backend cpu");
++    const Abs_Op &op = static_cast<const Abs_Op &>(mOp);
++    const auto gradInput = op.getInput(0)->grad();
++    const auto gradOutput = op.getOutput(0)->grad();
++    AIDGE_ASSERT(gradOutput, "missing gradient for output #0 of Abs_Op");
++
++    // Find the correct kernel type
++    const auto impl =
++        Registrar<AbsImpl_cpu>::create(getBestMatch(getRequiredSpec()));
++    AIDGE_ASSERT(impl.backward,
++                 "Backward of Abs_Op on backend cpu is not available for the "
++                 "data type {}",
++                 op.getInput(0)->dtype());
++
++    // Call kernel
++    impl.backward(gradInput->size(),
++                  getCPUPtr(op.getInput(0)),
++                  getCPUPtr(gradOutput),
++                  getCPUPtr(gradInput));
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/AndImpl.cpp b/aidge/aidge_backend_cpu/src/operator/AndImpl.cpp
+index 6b63c201b92d5cfcb7bb1c449ad23e76b9e79593..4018bec99b72191a67c6be9e4c58212edce04430 100644
+--- a/aidge/aidge_backend_cpu/src/operator/AndImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/AndImpl.cpp
+@@ -73,7 +73,5 @@ template <> void Aidge::AndImpl_cpu::forward()
+ template <> void Aidge::AndImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for And_Op on backend cpu");
++    // The output is a boolean: there is no gradient to propagate.
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/AvgPoolingImpl.cpp b/aidge/aidge_backend_cpu/src/operator/AvgPoolingImpl.cpp
+index 61d3c891f7834540c4d21c888c7f800c1475368a..e2382c8ceb8f9256e07dcee1a4453af84670b47c 100644
+--- a/aidge/aidge_backend_cpu/src/operator/AvgPoolingImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/AvgPoolingImpl.cpp
+@@ -48,9 +48,28 @@ template <> void Aidge::AvgPoolingImpl1D_cpu::forward()
+ template <> void Aidge::AvgPoolingImpl1D_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for AvgPooling_Op<1> on backend cpu");
++    const auto &op_ = dynamic_cast<const AvgPooling_Op<1> &>(mOp);
++    const auto gradInput = op_.getInput(0)->grad();
++    const auto gradOutput = op_.getOutput(0)->grad();
++    AIDGE_ASSERT(gradOutput, "missing gradient for output#0 of AvgPooling");
++
++    // Find the correct kernel type
++    const auto impl = Registrar<AvgPoolingImpl1D_cpu>::create(
++        getBestMatch(getRequiredSpec()));
++    AIDGE_ASSERT(impl.backward,
++                 "Backward not yet implemented for AvgPooling_Op<1> on "
++                 "backend cpu with data type {}",
++                 op_.getInput(0)->dtype());
++
++    // Call kernel
++    impl.backward(op_.strideDims(),
++                  op_.kernelDims(),
++                  op_.dilations(),
++                  op_.getInput(0)->template dims<3>(),
++                  op_.getOutput(0)->template dims<3>(),
++                  op_.ignorePads(),
++                  getCPUPtr(gradOutput),
++                  getCPUPtr(gradInput));
+ }
+ 
+ template <> void Aidge::AvgPoolingImpl2D_cpu::forward()
+@@ -78,7 +97,26 @@ template <> void Aidge::AvgPoolingImpl2D_cpu::forward()
+ template <> void Aidge::AvgPoolingImpl2D_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for AvgPooling_Op<2> on backend cpu");
++    const auto &op_ = dynamic_cast<const AvgPooling_Op<2> &>(mOp);
++    const auto gradInput = op_.getInput(0)->grad();
++    const auto gradOutput = op_.getOutput(0)->grad();
++    AIDGE_ASSERT(gradOutput, "missing gradient for output#0 of AvgPooling");
++
++    // Find the correct kernel type
++    const auto impl = Registrar<AvgPoolingImpl2D_cpu>::create(
++        getBestMatch(getRequiredSpec()));
++    AIDGE_ASSERT(impl.backward,
++                 "Backward not yet implemented for AvgPooling_Op<2> on "
++                 "backend cpu with data type {}",
++                 op_.getInput(0)->dtype());
++
++    // Call kernel
++    impl.backward(op_.strideDims(),
++                  op_.kernelDims(),
++                  op_.dilations(),
++                  op_.getInput(0)->template dims<4>(),
++                  op_.getOutput(0)->template dims<4>(),
++                  op_.ignorePads(),
++                  getCPUPtr(gradOutput),
++                  getCPUPtr(gradInput));
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/BatchNormImpl.cpp b/aidge/aidge_backend_cpu/src/operator/BatchNormImpl.cpp
+index 618b8e2094ab1b9e4335ec0750eb76a969221725..a6827e19f150a815d4ca7e74fededbe759865ac2 100644
+--- a/aidge/aidge_backend_cpu/src/operator/BatchNormImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/BatchNormImpl.cpp
+@@ -51,7 +51,24 @@ template <> void Aidge::BatchNormImpl2D_cpu::forward()
+ template <> void Aidge::BatchNormImpl2D_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for BatchNorm_Op<2> on backend cpu");
++    const auto &op_ = dynamic_cast<const BatchNorm_Op<2> &>(mOp);
++    const auto gradOutput = op_.getOutput(0)->grad();
++    AIDGE_ASSERT(gradOutput, "missing gradient for output#0 of BatchNorm");
++
++    // Find the correct kernel type
++    const auto impl =
++        Registrar<BatchNormImpl2D_cpu>::create(getBestMatch(getRequiredSpec()));
++
++    // Call kernel, with the same mode as in forward(): always frozen
++    impl.backward(op_.epsilon(),
++                  op_.getInput(0)->dims(),
++                  getCPUPtr(op_.getRawInput(0)),
++                  getCPUPtr(op_.getRawInput(1)),
++                  getCPUPtr(op_.getRawInput(3)),
++                  getCPUPtr(op_.getRawInput(4)),
++                  getCPUPtr(gradOutput),
++                  getCPUPtr(op_.getInput(0)->grad()),
++                  getCPUPtr(op_.getInput(1)->grad()),
++                  getCPUPtr(op_.getInput(2)->grad()),
++                  true);
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/ConvDepthWiseImpl.cpp b/aidge/aidge_backend_cpu/src/operator/ConvDepthWiseImpl.cpp
+index e90a63049951326995ecc1a4ae1f5d94df104401..2e110b15046c6b8d33ec207841f5c0c0877e54c0 100644
+--- a/aidge/aidge_backend_cpu/src/operator/ConvDepthWiseImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/ConvDepthWiseImpl.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include <aidge/utils/Profiler.hpp>
+ 
++#include <array>
+ #include <memory>
+ #include <vector>
+ 
+@@ -67,9 +68,56 @@ template <> void Aidge::ConvDepthWiseImpl1D_cpu::forward()
+ template <> void Aidge::ConvDepthWiseImpl1D_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for ConvDepthWise_Op<1> on backend cpu");
++    const auto &op_ = dynamic_cast<const ConvDepthWise_Op<1> &>(mOp);
++    const auto output = op_.getOutput(0);
++    AIDGE_ASSERT(output->grad(), "{}: missing output #0 gradient", op_.type());
++
++    // Find the correct kernel type
++    const auto impl = Registrar<ConvDepthWiseImpl1D_cpu>::create(
++        getBestMatch(getRequiredSpec()));
++    AIDGE_ASSERT(impl.backward,
++                 "Backward not yet implemented for ConvDepthWise_Op<1> on "
++                 "backend cpu with data type {}",
++                 output->dtype());
++
++    // Convert input data (no overhead if not needed!)
++    std::shared_ptr<Tensor> input0Fallback, input1Fallback;
++    const auto &input0 = op_.getInput(0)->refCastFrom(input0Fallback, *output);
++    const auto &input1 = op_.getInput(1)->refCastFrom(input1Fallback, *output);
++
++    // The kernel needs the data type of the output: use a temporary gradient
++    // for the inputs which have another one.
++    std::array<std::shared_ptr<Tensor>, 3> grads;
++    for (IOIndex_t i = 0; i < 3; ++i) {
++        if (op_.getInput(i)) {
++            grads[i] = op_.getInput(i)->grad();
++            if (grads[i]->dtype() != output->dtype()) {
++                grads[i] = std::make_shared<Tensor>(grads[i]->dims());
++                grads[i]->toDtype(output->dtype());
++                grads[i]->toBackend("cpu");
++                grads[i]->zeros();
++            }
++        }
++    }
++
++    // Call kernel
++    impl.backward(op_.strideDims(),
++                  op_.dilationDims(),
++                  op_.kernelDims(),
++                  op_.getInput(0)->template dims<3>(),
++                  output->template dims<3>(),
++                  input0.impl()->rawPtr(),
++                  input1.impl()->rawPtr(),
++                  getCPUPtr(output->grad()),
++                  getCPUPtr(grads[0]),
++                  getCPUPtr(grads[1]),
++                  grads[2] ? getCPUPtr(grads[2]) : nullptr);
++
++    for (IOIndex_t i = 0; i < 3; ++i) {
++        if (grads[i] && grads[i] != op_.getInput(i)->grad()) {
++            op_.getInput(i)->grad()->accumulateCastFrom(*grads[i]);
++        }
++    }
+ }
+ 
+ template <> void Aidge::ConvDepthWiseImpl2D_cpu::forward()
+@@ -115,7 +163,54 @@ template <> void Aidge::ConvDepthWiseImpl2D_cpu::forward()
+ template <> void Aidge::ConvDepthWiseImpl2D_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for ConvDepthWise_Op<2> on backend cpu");
++    const auto &op_ = dynamic_cast<const ConvDepthWise_Op<2> &>(mOp);
++    const auto output = op_.getOutput(0);
++    AIDGE_ASSERT(output->grad(), "{}: missing output #0 gradient", op_.type());
++
++    // Find the correct kernel type
++    const auto impl = Registrar<ConvDepthWiseImpl2D_cpu>::create(
++        getBestMatch(getRequiredSpec()));
++    AIDGE_ASSERT(impl.backward,
++                 "Backward not yet implemented for ConvDepthWise_Op<2> on "
++                 "backend cpu with data type {}",
++                 output->dtype());
++
++    // Convert input data (no overhead if not needed!)
++    std::shared_ptr<Tensor> input0Fallback, input1Fallback;
++    const auto &input0 = op_.getInput(0)->refCastFrom(input0Fallback, *output);
++    const auto &input1 = op_.getInput(1)->refCastFrom(input1Fallback, *output);
++
++    // The kernel needs the data type of the output: use a temporary gradient
++    // for the inputs which have another one.
++    std::array<std::shared_ptr<Tensor>, 3> grads;
++    for (IOIndex_t i = 0; i < 3; ++i) {
++        if (op_.getInput(i)) {
++            grads[i] = op_.getInput(i)->grad();
++            if (grads[i]->dtype() != output->dtype()) {
++                grads[i] = std::make_shared<Tensor>(grads[i]->dims());
++                grads[i]->toDtype(output->dtype());
++                grads[i]->toBackend("cpu");
++                grads[i]->zeros();
++            }
++        }
++    }
++
++    // Call kernel
++    impl.backward(op_.strideDims(),
++                  op_.dilationDims(),
++                  op_.kernelDims(),
++                  op_.getInput(0)->template dims<4>(),
++                  output->template dims<4>(),
++                  input0.impl()->rawPtr(),
++                  input1.impl()->rawPtr(),
++                  getCPUPtr(output->grad()),
++                  getCPUPtr(grads[0]),
++                  getCPUPtr(grads[1]),
++                  grads[2] ? getCPUPtr(grads[2]) : nullptr);
++
++    for (IOIndex_t i = 0; i < 3; ++i) {
++        if (grads[i] && grads[i] != op_.getInput(i)->grad()) {
++            op_.getInput(i)->grad()->accumulateCastFrom(*grads[i]);
++        }
++    }
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/DropoutImpl.cpp b/aidge/aidge_backend_cpu/src/operator/DropoutImpl.cpp
+index 34588ab8b106f31d358f57efaff8b8f0a1e26f41..2d64d093e23584b63e09e00fbf11b607cdbd6036 100644
+--- a/aidge/aidge_backend_cpu/src/operator/DropoutImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/DropoutImpl.cpp
+@@ -21,8 +21,7 @@
+ #include <aidge/utils/Profiler.hpp>
+ 
+ #include <limits>
+-#include <random>    // std::random_device
+-#include <stdexcept> // std::runtime_erro
++#include <random> // std::random_device
+ 
+ template <> void Aidge::DropoutImpl_cpu::forward()
+ {
+@@ -55,7 +54,18 @@ template <> void Aidge::DropoutImpl_cpu::forward()
+ template <> void Aidge::DropoutImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for Dropout_Op on backend cpu");
++    const Dropout_Op &op_ = dynamic_cast<const Dropout_Op &>(mOp);
++    AIDGE_ASSERT(op_.getOutput(0)->grad(),
++                 "missing output #0 gradient for {} operator",
++                 op_.type());
++
++    // Find the correct kernel type
++    const auto impl =
++        Registrar<DropoutImpl_cpu>::create(getBestMatch(getRequiredSpec()));
++    // Call kernel, with the mask computed by the last forward
++    impl.backward(op_.probability(),
++                  op_.getInput(0)->size(),
++                  getCPUPtr(op_.getOutput(1)),
++                  getCPUPtr(op_.getOutput(0)->grad()),
++                  getCPUPtr(op_.getInput(0)->grad()));
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/EqualImpl.cpp b/aidge/aidge_backend_cpu/src/operator/EqualImpl.cpp
+index 68af41c150b5a8f85a6d96c504e0572247e1b53c..c1193f090c1936cafc4650c9c80eb6b6c8edaff3 100644
+--- a/aidge/aidge_backend_cpu/src/operator/EqualImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/EqualImpl.cpp
+@@ -68,7 +68,5 @@ template <> void Aidge::EqualImpl_cpu::forward()
+ template <> void Aidge::EqualImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for Equal_Op on backend cpu");
++    // The output is a boolean: there is no gradient to propagate.
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/ErfImpl.cpp b/aidge/aidge_backend_cpu/src/operator/ErfImpl.cpp
+index bf383d944b6b164b0e6f86f242dc0721a7fa7fe2..5135e2377fc97a2e716316e8353c6ed88db3022e 100644
+--- a/aidge/aidge_backend_cpu/src/operator/ErfImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/ErfImpl.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include "aidge/backend/cpu/operator/ErfImpl.hpp"
+ 
++#include "aidge/backend/cpu/data/GetCPUPtr.h"
+ #include "aidge/backend/cpu/operator/ErfImpl_kernels.hpp"
+ #include "aidge/data/Tensor.hpp"
+ #include "aidge/operator/Erf.hpp"
+@@ -39,7 +40,22 @@ template <> void Aidge::ErfImpl_cpu::forward()
+ template <> void Aidge::ErfImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for Erf_Op on backend cpu");
++    const Erf_Op &op = static_cast<const Erf_Op &>(mOp);
++    AIDGE_ASSERT(op.getOutput(0)->grad(),
++                 "missing output #0 gradient for {} operator",
++                 op.type());
++
++    // Find the correct kernel type
++    const auto impl =
++        Registrar<ErfImpl_cpu>::create(getBestMatch(getRequiredSpec()));
++    AIDGE_ASSERT(impl.backward,
++                 "Backward not yet implemented for Erf_Op on backend cpu with "
++                 "data type {}",
++                 op.getOutput(0)->dtype());
++
++    // Call kernel
++    impl.backward(op.getInput(0)->size(),
++                  getCPUPtr(op.getInput(0)),
++                  getCPUPtr(op.getOutput(0)->grad()),
++                  getCPUPtr(op.getInput(0)->grad()));
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/GlobalAveragePoolingImpl.cpp b/aidge/aidge_backend_cpu/src/operator/GlobalAveragePoolingImpl.cpp
+index 0b5e1ec118f26de6019a61ea7f77fc3fc482bc13..966d2ab7a2f857fa87bf156e194a7a6ca8ff8b66 100644
+--- a/aidge/aidge_backend_cpu/src/operator/GlobalAveragePoolingImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/GlobalAveragePoolingImpl.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include "aidge/backend/cpu/operator/GlobalAveragePoolingImpl.hpp"
+ 
++#include "aidge/backend/cpu/data/GetCPUPtr.h"
+ #include "aidge/backend/cpu/operator/GlobalAveragePoolingImpl_kernels.hpp"
+ #include "aidge/data/Data.hpp"
+ #include "aidge/data/Tensor.hpp"
+@@ -51,7 +52,22 @@ template <> void Aidge::GlobalAveragePoolingImpl_cpu::forward()
+ template <> void Aidge::GlobalAveragePoolingImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(std::runtime_error,
+-                         "Backward not yet implemented for "
+-                         "GlobalAveragePooling_Op on backend cpu");
++    const auto &op_ = static_cast<const GlobalAveragePooling_Op &>(mOp);
++    const auto gradInput = op_.getInput(0)->grad();
++    const auto gradOutput = op_.getOutput(0)->grad();
++    AIDGE_ASSERT(gradOutput,
++                 "missing gradient for output#0 of GlobalAveragePooling");
++
++    // Find the correct kernel type
++    const auto impl = Registrar<GlobalAveragePoolingImpl_cpu>::create(
++        getBestMatch(getRequiredSpec()));
++    AIDGE_ASSERT(impl.backward,
++                 "Backward not yet implemented for GlobalAveragePooling_Op on "
++                 "backend cpu with "
++                 "data type {}",
++                 op_.getInput(0)->dtype());
++
++    // Call kernel
++    impl.backward(
++        op_.getInput(0)->dims(), getCPUPtr(gradOutput), getCPUPtr(gradInput));
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/GreaterImpl.cpp b/aidge/aidge_backend_cpu/src/operator/GreaterImpl.cpp
+index e65f0fbf9a16ee768076b1e55b02bc28eb22e072..ce5302d986c16a713ee7be7205fbc7a04a5df136 100644
+--- a/aidge/aidge_backend_cpu/src/operator/GreaterImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/GreaterImpl.cpp
+@@ -62,7 +62,5 @@ template <> void Aidge::GreaterImpl_cpu::forward()
+ template <> void Aidge::GreaterImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for Greater_Op on backend cpu");
++    // The output is a boolean: there is no gradient to propagate.
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/GreaterOrEqualImpl.cpp b/aidge/aidge_backend_cpu/src/operator/GreaterOrEqualImpl.cpp
+index 1ca6f401c4ffb5bfac3bf69e2f837e2093fdc986..79a2e24b98c32774a99dbaa0371787819cb5743e 100644
+--- a/aidge/aidge_backend_cpu/src/operator/GreaterOrEqualImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/GreaterOrEqualImpl.cpp
+@@ -62,7 +62,5 @@ template <> void Aidge::GreaterOrEqualImpl_cpu::forward()
+ template <> void Aidge::GreaterOrEqualImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for GreaterOrEqual_Op on backend cpu");
++    // The output is a boolean: there is no gradient to propagate.
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/LeakyReLUImpl.cpp b/aidge/aidge_backend_cpu/src/operator/LeakyReLUImpl.cpp
+index 2c6d80d0711474faac08c7961223bbe17b52fdeb..966a41c91f9ee1bb24f206a3ae55bd43d52d26c4 100644
+--- a/aidge/aidge_backend_cpu/src/operator/LeakyReLUImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/LeakyReLUImpl.cpp
+@@ -46,9 +46,8 @@ template <> void Aidge::LeakyReLUImpl_cpu::forward()
+ template <> void Aidge::LeakyReLUImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    // reversing in and out Data for backprop
+     const LeakyReLU_Op &op_ = dynamic_cast<const LeakyReLU_Op &>(mOp);
+-    std::shared_ptr<Tensor> in0 = op_.getInput(0)->grad();
++    std::shared_ptr<Tensor> in0 = op_.getInput(0);
+     std::shared_ptr<Tensor> out0grad = op_.getOutput(0)->grad();
+     std::shared_ptr<Tensor> in0grad = op_.getInput(0)->grad();
+     AIDGE_ASSERT(in0, "missing input #0");
+diff --git a/aidge/aidge_backend_cpu/src/operator/LessImpl.cpp b/aidge/aidge_backend_cpu/src/operator/LessImpl.cpp
+index ace612e2d107dc2401fda98f0478ab41c8161182..d51dfe1f49bdcff517704cb42454cb18e9b9169d 100644
+--- a/aidge/aidge_backend_cpu/src/operator/LessImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/LessImpl.cpp
+@@ -62,7 +62,5 @@ template <> void Aidge::LessImpl_cpu::forward()
+ template <> void Aidge::LessImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for Less_Op on backend cpu");
++    // The output is a boolean: there is no gradient to propagate.
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/LessOrEqualImpl.cpp b/aidge/aidge_backend_cpu/src/operator/LessOrEqualImpl.cpp
+index 2b1c6e401c2d1f76a075628b487535443fe5dffd..9ee8d24c13f7d6fb8796188160240cc9537614a3 100644
+--- a/aidge/aidge_backend_cpu/src/operator/LessOrEqualImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/LessOrEqualImpl.cpp
+@@ -62,7 +62,5 @@ template <> void Aidge::LessOrEqualImpl_cpu::forward()
+ template <> void Aidge::LessOrEqualImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for LessOrEqual_Op on backend cpu");
++    // The output is a boolean: there is no gradient to propagate.
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/MatMulImpl.cpp b/aidge/aidge_backend_cpu/src/operator/MatMulImpl.cpp
+index c12d71b63b8cb45bcaf44402da35784269e499bf..27e9c31fbd2f67fd26249256f76a6bbe2fb60e53 100644
+--- a/aidge/aidge_backend_cpu/src/operator/MatMulImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/MatMulImpl.cpp
+@@ -11,9 +11,11 @@
+ 
+ #include "aidge/backend/cpu/operator/MatMulImpl.hpp"
+ 
++#include "aidge/backend/cpu/data/Broadcasting.hpp"
+ #include "aidge/backend/cpu/data/GetCPUPtr.h"
+ #include "aidge/backend/cpu/operator/MatMulImpl_kernels.hpp"
+ #include "aidge/operator/MatMul.hpp"
++#include "aidge/utils/ErrorHandling.hpp"
+ #include "aidge/utils/Types.h"
+ 
+ #include <aidge/utils/Profiler.hpp>
+@@ -155,7 +157,60 @@ template <> void Aidge::MatMulImpl_cpu::forward()
+ template <> void Aidge::MatMulImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for MatMul_Op on backend cpu");
++    const auto &op_ = static_cast<const MatMul_Op &>(mOp);
++    const auto gradInput0 = op_.getInput(0)->grad();
++    const auto gradInput1 = op_.getInput(1)->grad();
++    const auto gradOutput = op_.getOutput(0)->grad();
++    AIDGE_ASSERT(gradOutput, "missing gradient for output#0 of MatMul");
++
++    // Find the correct kernel type
++    const auto impl =
++        Registrar<MatMulImpl_cpu>::create(getBestMatch(getRequiredSpec()));
++    AIDGE_ASSERT(
++        impl.backward,
++        "Backward not yet implemented for MatMul_Op on backend cpu with "
++        "data type {}",
++        op_.getInput(0)->dtype());
++
++    // Same dimensions as in forward(): a 1D input is a row (input#0) or a
++    // column (input#1), and the other dimensions are broadcasted.
++    std::vector<std::size_t> dims0 = op_.getInput(0)->dims();
++    std::vector<std::size_t> dims1 = op_.getInput(1)->dims();
++    if (dims0.size() < 2) {
++        dims0.insert(dims0.cbegin(), 2 - dims0.size(), std::size_t(1));
++    }
++    if (dims1.size() < 2) {
++        dims1.insert(dims1.cend(), 2 - dims1.size(), std::size_t(1));
++    }
++    const std::size_t nbDims = std::max(dims0.size(), dims1.size());
++    dims0.insert(dims0.cbegin(), nbDims - dims0.size(), std::size_t(1));
++    dims1.insert(dims1.cbegin(), nbDims - dims1.size(), std::size_t(1));
++
++    const std::size_t n = dims0[nbDims - 2];
++    const std::size_t k = dims0[nbDims - 1];
++    const std::size_t m = dims1[nbDims - 1];
++
++    // Dimensions of the stacks of matrices
++    dims0.resize(nbDims - 2);
++    dims1.resize(nbDims - 2);
++    std::vector<std::size_t> outDims(nbDims - 2);
++    std::size_t nbMatrices = 1;
++    for (std::size_t i = 0; i < outDims.size(); ++i) {
++        outDims[i] = std::max(dims0[i], dims1[i]);
++        nbMatrices *= outDims[i];
++    }
++
++    for (std::size_t stack = 0; stack < nbMatrices; ++stack) {
++        const auto indexes = getMultiDimIndices(outDims, stack);
++        const std::size_t offset0 = getFlattenedIndex(dims0, indexes) * n * k;
++        const std::size_t offset1 = getFlattenedIndex(dims1, indexes) * k * m;
++        impl.backward(n,
++                      k,
++                      m,
++                      getCPUPtr(mOp.getRawInput(0), offset0),
++                      getCPUPtr(mOp.getRawInput(1), offset1),
++                      getCPUPtr(gradOutput, stack * n * m),
++                      getCPUPtr(gradInput0, offset0),
++                      getCPUPtr(gradInput1, offset1));
++    }
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/NotImpl.cpp b/aidge/aidge_backend_cpu/src/operator/NotImpl.cpp
+index 79f3aec5a92344b4202dce1c84fec86afcfccbd8..5ff5316545d156e470ff412a88f71a60272c5e0a 100644
+--- a/aidge/aidge_backend_cpu/src/operator/NotImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/NotImpl.cpp
+@@ -42,7 +42,5 @@ template <> void Aidge::NotImpl_cpu::forward()
+ template <> void Aidge::NotImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for Not_Op on backend cpu");
++    // The output is a boolean: there is no gradient to propagate.
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/ReduceMaxImpl.cpp b/aidge/aidge_backend_cpu/src/operator/ReduceMaxImpl.cpp
+index 6ec5079d29afb9a8a9f6d72acb708cc6aadd3741..944a5c6912a07e951ac0f6bdf56b549aacc811be 100644
+--- a/aidge/aidge_backend_cpu/src/operator/ReduceMaxImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/ReduceMaxImpl.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include "aidge/backend/cpu/operator/ReduceMaxImpl.hpp"
+ 
++#include "aidge/backend/cpu/data/GetCPUPtr.h"
+ #include "aidge/backend/cpu/operator/ReduceMaxImpl_kernels.hpp"
+ #include "aidge/operator/ReduceMax.hpp"
+ #include "aidge/utils/Types.h"
+@@ -40,9 +41,27 @@ template <> void Aidge::ReduceMaxImpl_cpu::forward()
+ template <> void Aidge::ReduceMaxImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for ReduceMax_Op on backend cpu");
++    const ReduceMax_Op &op_ = dynamic_cast<const ReduceMax_Op &>(mOp);
++    const auto gradInput = op_.getInput(0)->grad();
++    const auto gradOutput = op_.getOutput(0)->grad();
++    AIDGE_ASSERT(gradOutput, "missing gradient for output#0 of ReduceMax");
++
++    // Find the correct kernel type
++    const auto impl =
++        Registrar<ReduceMaxImpl_cpu>::create(getBestMatch(getRequiredSpec()));
++    AIDGE_ASSERT(
++        impl.backward,
++        "Backward not yet implemented for ReduceMax_Op on backend cpu with "
++        "data type {}",
++        op_.getInput(0)->dtype());
++
++    // Call kernel
++    impl.backward(op_.axes(),
++                  op_.getInput(0)->dims(),
++                  getCPUPtr(op_.getRawInput(0)),
++                  getCPUPtr(op_.getRawOutput(0)),
++                  getCPUPtr(gradOutput),
++                  getCPUPtr(gradInput));
+ }
+ 
+ // void Aidge::ReduceMaxImpl1D_cpu::forward() {
+diff --git a/aidge/aidge_backend_cpu/src/operator/ReduceMeanImpl.cpp b/aidge/aidge_backend_cpu/src/operator/ReduceMeanImpl.cpp
+index d4fb01a1f2557b0a1fe3b1e812626f1f89cf428f..2e3c7c43166e0b8b0bb3240911d806e5e94fdb30 100644
+--- a/aidge/aidge_backend_cpu/src/operator/ReduceMeanImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/ReduceMeanImpl.cpp
+@@ -11,8 +11,10 @@
+ 
+ #include "aidge/backend/cpu/operator/ReduceMeanImpl.hpp"
+ 
++#include "aidge/backend/cpu/data/GetCPUPtr.h"
+ #include "aidge/backend/cpu/operator/ReduceMeanImpl_kernels.hpp"
+ #include "aidge/operator/ReduceMean.hpp"
++#include "aidge/utils/ErrorHandling.hpp"
+ #include "aidge/utils/Types.h"
+ 
+ #include <aidge/utils/Profiler.hpp>
+@@ -41,9 +43,25 @@ template <> void Aidge::ReduceMeanImpl_cpu::forward()
+ template <> void Aidge::ReduceMeanImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for ReduceMean_Op on backend cpu");
++    const ReduceMean_Op &op_ = dynamic_cast<const ReduceMean_Op &>(mOp);
++    const auto gradInput = op_.getInput(0)->grad();
++    const auto gradOutput = op_.getOutput(0)->grad();
++    AIDGE_ASSERT(gradOutput, "missing gradient for output#0 of ReduceMean");
++
++    // Find the correct kernel type
++    const auto impl =
++        Registrar<ReduceMeanImpl_cpu>::create(getBestMatch(getRequiredSpec()));
++    AIDGE_ASSERT(
++        impl.backward,
++        "Backward not yet implemented for ReduceMean_Op on backend cpu with "
++        "data type {}",
++        op_.getInput(0)->dtype());
++
++    // Call kernel
++    impl.backward(op_.axes(),
++                  op_.getInput(0)->dims(),
++                  getCPUPtr(gradOutput),
++                  getCPUPtr(gradInput));
+ }
+ 
+ // void Aidge::ReduceMeanImpl1D_cpu::forward() {
+diff --git a/aidge/aidge_backend_cpu/src/operator/ReduceMinImpl.cpp b/aidge/aidge_backend_cpu/src/operator/ReduceMinImpl.cpp
+index 286e5586f7faeddbf7632498db7bd28104b0c3e0..7df9241a8ba437498ef2b1671d9709b35427b3ff 100644
+--- a/aidge/aidge_backend_cpu/src/operator/ReduceMinImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/ReduceMinImpl.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include "aidge/backend/cpu/operator/ReduceMinImpl.hpp"
+ 
++#include "aidge/backend/cpu/data/GetCPUPtr.h"
+ #include "aidge/backend/cpu/operator/ReduceMinImpl_kernels.hpp"
+ #include "aidge/operator/ReduceMin.hpp"
+ #include "aidge/utils/Types.h"
+@@ -40,9 +41,27 @@ template <> void Aidge::ReduceMinImpl_cpu::forward()
+ template <> void Aidge::ReduceMinImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for ReduceMin_Op on backend cpu");
++    const ReduceMin_Op &op_ = dynamic_cast<const ReduceMin_Op &>(mOp);
++    const auto gradInput = op_.getInput(0)->grad();
++    const auto gradOutput = op_.getOutput(0)->grad();
++    AIDGE_ASSERT(gradOutput, "missing gradient for output#0 of ReduceMin");
++
++    // Find the correct kernel type
++    const auto impl =
++        Registrar<ReduceMinImpl_cpu>::create(getBestMatch(getRequiredSpec()));
++    AIDGE_ASSERT(
++        impl.backward,
++        "Backward not yet implemented for ReduceMin_Op on backend cpu with "
++        "data type {}",
++        op_.getInput(0)->dtype());
++
++    // Call kernel
++    impl.backward(op_.axes(),
++                  op_.getInput(0)->dims(),
++                  getCPUPtr(op_.getRawInput(0)),
++                  getCPUPtr(op_.getRawOutput(0)),
++                  getCPUPtr(gradOutput),
++                  getCPUPtr(gradInput));
+ }
+ 
+ // void Aidge::ReduceMinImpl1D_cpu::forward() {
+diff --git a/aidge/aidge_backend_cpu/src/operator/ReduceSumImpl.cpp b/aidge/aidge_backend_cpu/src/operator/ReduceSumImpl.cpp
+index 52b7724eaa12dc1703e4c37816a5e9672ce9030d..6b849bf1310142b0999d9406d6e078dc6e81ff53 100644
+--- a/aidge/aidge_backend_cpu/src/operator/ReduceSumImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/ReduceSumImpl.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include "aidge/backend/cpu/operator/ReduceSumImpl.hpp"
+ 
++#include "aidge/backend/cpu/data/GetCPUPtr.h"
+ #include "aidge/backend/cpu/operator/ReduceSumImpl_kernels.hpp"
+ #include "aidge/data/Tensor.hpp"
+ #include "aidge/operator/ReduceSum.hpp"
+@@ -43,7 +44,23 @@ template <> void Aidge::ReduceSumImpl_cpu::forward()
+ template <> void Aidge::ReduceSumImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for ReduceSum_Op on backend cpu");
++    const ReduceSum_Op &op_ = dynamic_cast<const ReduceSum_Op &>(mOp);
++    const auto gradInput = op_.getInput(0)->grad();
++    const auto gradOutput = op_.getOutput(0)->grad();
++    AIDGE_ASSERT(gradOutput, "missing gradient for output#0 of ReduceSum");
++
++    // Find the correct kernel type
++    const auto impl =
++        Registrar<ReduceSumImpl_cpu>::create(getBestMatch(getRequiredSpec()));
++    AIDGE_ASSERT(
++        impl.backward,
++        "Backward not yet implemented for ReduceSum_Op on backend cpu with "
++        "data type {}",
++        op_.getInput(0)->dtype());
++
++    // Call kernel
++    impl.backward(op_.axes(),
++                  op_.getInput(0)->dims(),
++                  getCPUPtr(gradOutput),
++                  getCPUPtr(gradInput));
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/SumImpl.cpp b/aidge/aidge_backend_cpu/src/operator/SumImpl.cpp
+index 3a2a9ae012de4fed94938ef3c78f88904ff71bfe..2a49d357619fa199d5bf1aca2be964e8320bc98f 100644
+--- a/aidge/aidge_backend_cpu/src/operator/SumImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/SumImpl.cpp
+@@ -23,6 +23,23 @@
+ #include <cassert>
+ #include <vector>
+ 
++namespace {
++/// Dimensions of each input, with leading 1 to have as many dimensions as the
++/// output.
++std::vector<std::vector<std::size_t>> getInputsDims(const Aidge::Sum_Op &op)
++{
++    const std::size_t nbDims = op.getOutput(0)->nbDims();
++    std::vector<std::vector<std::size_t>> inputsDims;
++    for (Aidge::IOIndex_t i = 0; i < op.nbInputs(); ++i) {
++        const auto &dims = op.getInput(i)->dims();
++        std::vector<std::size_t> inputDims(nbDims - dims.size(), 1);
++        inputDims.insert(inputDims.end(), dims.begin(), dims.end());
++        inputsDims.push_back(inputDims);
++    }
++    return inputsDims;
++}
++} // namespace
++
+ template <> void Aidge::SumImpl_cpu::forward()
+ {
+     IF_TRACY(ZoneScoped);
+@@ -51,28 +68,57 @@ template <> void Aidge::SumImpl_cpu::forward()
+     // TODO: right now, if needed, memory will be allocated/deallocated at each
+     // call to forward(). We might put the following shared_ptr as members of
+     // this class to avoid that.
+-    const std::size_t nbDims = op.getOutput(0)->nbDims();
+-    std::vector<std::vector<std::size_t>> inputsDims;
+     std::vector<const void *> opInputs;
+     std::vector<std::shared_ptr<Tensor>> inputsFallback(op.nbInputs());
+     for (IOIndex_t i = 0; i < op.nbInputs(); ++i) {
+-        std::vector<std::size_t> inputDims(nbDims, 1);
+-        auto dims = op.getInput(i)->dims();
+-        for (std::size_t j = dims.size() - 1; j + 1 > 0; --j) {
+-            std::size_t idx = nbDims - (dims.size() - j);
+-            inputDims[idx] = dims[j];
+-        }
+-        inputsDims.push_back(inputDims);
+         const auto &input =
+             op.getInput(i)->refCastFrom(inputsFallback[i], *op.getOutput(0));
+         opInputs.push_back(input.impl()->rawPtr());
+     }
+ 
+     impl.forward(opInputs,
+-                 inputsDims,
++                 getInputsDims(op),
+                  op.getOutput(0)->size(),
+                  op.getOutput(0)->dims(),
+                  getCPUPtr(op.getRawOutput(0)));
+ }
+ 
+-template <> void Aidge::SumImpl_cpu::backward() { IF_TRACY(ZoneScoped); }
++template <> void Aidge::SumImpl_cpu::backward()
++{
++    IF_TRACY(ZoneScoped);
++    const Sum_Op &op = static_cast<const Sum_Op &>(mOp);
++    const auto gradOutput = op.getOutput(0)->grad();
++    AIDGE_ASSERT(gradOutput, "missing gradient for output#0 of Sum operator");
++
++    // Find the correct kernel type
++    const auto impl =
++        Registrar<SumImpl_cpu>::create(getBestMatch(getRequiredSpec()));
++
++    // The kernel needs the data type of the output: use a temporary gradient
++    // for the inputs which have another one.
++    std::vector<void *> gradInputs;
++    std::vector<std::shared_ptr<Tensor>> converted(op.nbInputs());
++    for (IOIndex_t i = 0; i < op.nbInputs(); ++i) {
++        auto gradInput = op.getInput(i)->grad();
++        if (gradInput->dtype() != gradOutput->dtype()) {
++            converted[i] = std::make_shared<Tensor>(gradInput->dims());
++            converted[i]->toDtype(gradOutput->dtype());
++            converted[i]->toBackend("cpu");
++            converted[i]->zeros();
++            gradInput = converted[i];
++        }
++        gradInputs.push_back(getCPUPtr(gradInput));
++    }
++
++    impl.backward(getInputsDims(op),
++                  gradOutput->size(),
++                  gradOutput->dims(),
++                  getCPUPtr(gradOutput),
++                  gradInputs);
++
++    for (IOIndex_t i = 0; i < op.nbInputs(); ++i) {
++        if (converted[i]) {
++            op.getInput(i)->grad()->accumulateCastFrom(*converted[i]);
++        }
++    }
++}
+diff --git a/aidge/aidge_backend_cpu/src/operator/TriluImpl.cpp b/aidge/aidge_backend_cpu/src/operator/TriluImpl.cpp
+index 2a892835809e53a24120196891587a0faf035809..caffaf0f7d7bab6a250dd6c31fa7e632403b9bf3 100644
+--- a/aidge/aidge_backend_cpu/src/operator/TriluImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/TriluImpl.cpp
+@@ -41,7 +41,19 @@ template <> void Aidge::TriluImpl_cpu::forward()
+ template <> void Aidge::TriluImpl_cpu::backward()
+ {
+     IF_TRACY(ZoneScoped);
+-    AIDGE_THROW_OR_ABORT(
+-        std::runtime_error,
+-        "Backward not yet implemented for Trilu_Op on backend cpu");
++    const Trilu_Op &op_ = dynamic_cast<const Trilu_Op &>(mOp);
++    const auto gradInput = op_.getInput(0)->grad();
++    const auto gradOutput = op_.getOutput(0)->grad();
++    AIDGE_ASSERT(gradOutput, "missing gradient for output#0 of Trilu");
++
++    // Find the correct kernel type
++    const auto impl =
++        Registrar<TriluImpl_cpu>::create(getBestMatch(getRequiredSpec()));
++
++    // Call kernel
++    impl.backward(op_.upper(),
++                  op_.k(),
++                  op_.getInput(0)->dims(),
++                  getCPUPtr(gradOutput),
++                  getCPUPtr(gradInput));
+ }
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_AbsImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_AbsImpl.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..72b7998354e3246e491487eb72c563209fcaf51c
+--- /dev/null
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_AbsImpl.cpp
+@@ -0,0 +1,135 @@
++/********************************************************************************
++ * Copyright (c) 2023 CEA-List
++ *
++ * This program and the accompanying materials are made available under the
++ * terms of the Eclipse Public License 2.0 which is available at
++ * http://www.eclipse.org/legal/epl-2.0.
++ *
++ * SPDX-License-Identifier: EPL-2.0
++ *
++ ********************************************************************************/
++
++#include "aidge/backend/cpu/operator/AbsImpl.hpp"
++#include "aidge/data/DataType.hpp"
++#include "aidge/data/Tensor.hpp"
++#include "aidge/graph/GraphView.hpp"
++#include "aidge/graph/OpArgs.hpp"
++#include "aidge/operator/Abs.hpp"
++#include "aidge/operator/And.hpp"
++#include "aidge/operator/Equal.hpp"
++#include "aidge/operator/Greater.hpp"
++#include "aidge/operator/GreaterOrEqual.hpp"
++#include "aidge/operator/Less.hpp"
++#include "aidge/operator/LessOrEqual.hpp"
++#include "aidge/operator/Not.hpp"
++#include "aidge/operator/Producer.hpp"
++#include "aidge/operator/Where.hpp"
++#include "aidge/scheduler/SequentialScheduler.hpp"
++#include "aidge/utils/ArrayHelpers.hpp"
++#include "aidge/utils/TensorUtils.hpp"
++
++#include <catch2/catch_template_test_macros.hpp>
++#include <catch2/catch_test_macros.hpp>
++#include <catch2/generators/catch_generators.hpp>
++
++#include <functional>
++#include <memory>
++#include <string>
++#include <utility>
++
++namespace Aidge {
++
++TEMPLATE_TEST_CASE("[cpu/operator] Abs(backward)", "[Abs][CPU]", float, double)
++{
++    const auto input = std::make_shared<Tensor>(
++        Array2D<TestType, 2, 3>{{{-1.5, 0.0, 2.0}, {3.0, -4.0, -0.0}}});
++    const auto op = std::make_shared<Abs_Op>();
++    op->associateInput(0, input);
++    op->setDataType(NativeType_v<TestType>);
++    op->setBackend("cpu");
++    op->forwardDims();
++    op->forward();
++
++    op->getOutput(0)->setGrad(std::make_shared<Tensor>(
++        Array2D<TestType, 2, 3>{{{1.0, 2.0, 3.0}, {-4.0, 5.0, 6.0}}}));
++    op->backward();
++    REQUIRE(approxEq<TestType>(*input->grad(),
++                               Tensor(Array2D<TestType, 2, 3>{
++                                   {{-1.0, 0.0, 3.0}, {-4.0, -5.0, 0.0}}})));
++
++    // The gradient is accumulated
++    op->backward();
++    REQUIRE(approxEq<TestType>(*input->grad(),
++                               Tensor(Array2D<TestType, 2, 3>{
++                                   {{-2.0, 0.0, 6.0}, {-8.0, -10.0, 0.0}}})));
++}
++
++// output = Where(condition(x, 1), x, |x|)
++TEST_CASE("[cpu/operator] Comparisons(backward)", "[Comparison][CPU]")
++{
++    using Condition = std::function<std::shared_ptr<Node>(
++        const std::shared_ptr<Node> &, const std::shared_ptr<Node> &)>;
++    const auto compare = [](std::shared_ptr<Node> op) {
++        return [op](const std::shared_ptr<Node> &x,
++                    const std::shared_ptr<Node> &one) {
++            x->addChild(op, 0, 0);
++            one->addChild(op, 0, 1);
++            return op;
++        };
++    };
++    // Gradient expected for x = -2: 1 if the condition is true, else -1
++    const auto test = GENERATE_COPY(
++        std::pair<Condition, float>{compare(Greater()), -1.0f},
++        std::pair<Condition, float>{compare(GreaterOrEqual()), -1.0f},
++        std::pair<Condition, float>{compare(Less()), 1.0f},
++        std::pair<Condition, float>{compare(LessOrEqual()), 1.0f},
++        std::pair<Condition, float>{compare(Equal()), -1.0f},
++        std::pair<Condition, float>{[&](const auto &x, const auto &one) {
++                                        const auto notNode = Not();
++                                        compare(Less())(x, one)->addChild(
++                                            notNode, 0, 0);
++                                        return notNode;
++                                    },
++                                    -1.0f},
++        std::pair<Condition, float>{
++            [&](const auto &x, const auto &one) {
++                const auto andNode = And();
++                compare(Less())(x, one)->addChild(andNode, 0, 0);
++                compare(LessOrEqual())(x, one)->addChild(andNode, 0, 1);
++                return andNode;
++            },
++            1.0f});
++
++    const auto x = Producer(
++        std::make_shared<Tensor>(Array1D<float, 4>{{-2.0f, 0.5f, 1.0f, 3.0f}}),
++        "x");
++    const auto one =
++        Producer(std::make_shared<Tensor>(Array1D<float, 1>{{1.0f}}), "one");
++    const auto condition = test.first(x, one);
++    const auto absNode = Abs();
++    const auto where = Where();
++    x->addChild(absNode, 0, 0);
++    condition->addChild(where, 0, 0);
++    x->addChild(where, 0, 1);
++    absNode->addChild(where, 0, 2);
++
++    const auto graph = getConnectedGraphView(where);
++    graph->compile("cpu", DataType::Float32);
++    SequentialScheduler scheduler(graph);
++    scheduler.forward();
++
++    const auto output =
++        std::static_pointer_cast<OperatorTensor>(where->getOperator())
++            ->getOutput(0);
++    output->setGrad(
++        std::make_shared<Tensor>(Array1D<float, 4>{{1.0f, 1.0f, 1.0f, 1.0f}}));
++    REQUIRE_NOTHROW(scheduler.backward());
++
++    const auto grad = std::static_pointer_cast<OperatorTensor>(x->getOperator())
++                          ->getOutput(0)
++                          ->grad();
++    REQUIRE(approxEq<float>(
++        *grad, Tensor(Array1D<float, 4>{{test.second, 1.0f, 1.0f, 1.0f}})));
++}
++
++} // namespace Aidge
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_AvgPoolingImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_AvgPoolingImpl.cpp
+index 1da990682d9923bc5ffacacebbe07400cb6999a3..a3f6f4e938b113381194077f8418869ecc4948cb 100644
+--- a/aidge/aidge_backend_cpu/unit_tests/operator/Test_AvgPoolingImpl.cpp
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_AvgPoolingImpl.cpp
+@@ -19,6 +19,7 @@
+ 
+ #include <catch2/catch_test_macros.hpp>
+ 
++#include <array>
+ #include <cmath>   // std::abs
+ #include <cstddef> // std::size_t
+ #include <memory>
+@@ -388,3 +389,67 @@ TEST_CASE("[cpu/operator] AvgPooling(forward)", "[AvgPooling][CPU]")
+         REQUIRE(op.getOutput(0)->get<int32_t>(0) == 26);
+     }
+ }
++
++TEST_CASE("[cpu/operator] AvgPooling(backward)", "[AvgPooling][CPU][Backward]")
++{
++    // Runs the forward, then the backward twice, as the gradient is accumulated
++    const auto check = [](OperatorTensor &op,
++                          const std::shared_ptr<Tensor> &input,
++                          const std::shared_ptr<Tensor> &gradOutput,
++                          const Tensor &expected,
++                          const Tensor &expectedTwice) {
++        op.associateInput(0, input);
++        op.setDataType(DataType::Float32);
++        op.setBackend("cpu");
++        op.forwardDims();
++        op.forward();
++        REQUIRE(op.getOutput(0)->dims() == gradOutput->dims());
++
++        op.getOutput(0)->setGrad(gradOutput);
++        op.backward();
++        REQUIRE(approxEq<float>(*input->grad(), expected));
++        op.backward();
++        REQUIRE(approxEq<float>(*input->grad(), expectedTwice));
++    };
++
++    SECTION("1D, dilation")
++    {
++        // Windows: {0, 2}, {1, 3}, {2, 4}
++        AvgPooling_Op<1> op(std::array<DimSize_t, 1>{2},
++                            std::array<DimSize_t, 1>{1},
++                            std::array<DimSize_t, 1>{2});
++        check(op,
++              std::make_shared<Tensor>(
++                  Array3D<float, 1, 1, 5>{{{{1, 2, 3, 4, 5}}}}),
++              std::make_shared<Tensor>(Array3D<float, 1, 1, 3>{{{{2, 4, 6}}}}),
++              Tensor(Array3D<float, 1, 1, 5>{{{{1, 2, 4, 2, 3}}}}),
++              Tensor(Array3D<float, 1, 1, 5>{{{{2, 4, 8, 4, 6}}}}));
++    }
++    SECTION("2D, stride and ceil mode")
++    {
++        // The second window only averages the last column
++        AvgPooling_Op<2> op({2, 2}, {2, 2}, {1, 1}, true);
++        check(
++            op,
++            std::make_shared<Tensor>(
++                Array4D<float, 1, 1, 2, 3>{{{{{1, 2, 3}, {4, 5, 6}}}}}),
++            std::make_shared<Tensor>(Array4D<float, 1, 1, 1, 2>{{{{{4, 6}}}}}),
++            Tensor(Array4D<float, 1, 1, 2, 3>{{{{{1, 1, 3}, {1, 1, 3}}}}}),
++            Tensor(Array4D<float, 1, 1, 2, 3>{{{{{2, 2, 6}, {2, 2, 6}}}}}));
++    }
++    SECTION("2D, ignored borders")
++    {
++        // Only the center is averaged by the four windows
++        AvgPooling_Op<2> op({2, 2}, {1, 1}, {1, 1});
++        op.ignorePads() = {1, 1, 1, 1};
++        check(op,
++              std::make_shared<Tensor>(Array4D<float, 1, 1, 3, 3>{
++                  {{{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}}}}),
++              std::make_shared<Tensor>(
++                  Array4D<float, 1, 1, 2, 2>{{{{{1, 2}, {3, 4}}}}}),
++              Tensor(Array4D<float, 1, 1, 3, 3>{
++                  {{{{0, 0, 0}, {0, 10, 0}, {0, 0, 0}}}}}),
++              Tensor(Array4D<float, 1, 1, 3, 3>{
++                  {{{{0, 0, 0}, {0, 20, 0}, {0, 0, 0}}}}}));
++    }
++}
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_BatchNormImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_BatchNormImpl.cpp
+index 19c8fdd8da7e3eb12cd4faef23152b9e4708b40d..a4f2d77ecb21340ab645a4540a5dca19454fd40a 100644
+--- a/aidge/aidge_backend_cpu/unit_tests/operator/Test_BatchNormImpl.cpp
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_BatchNormImpl.cpp
+@@ -10,17 +10,20 @@
+  ********************************************************************************/
+ 
+ #include "aidge/backend/cpu/operator/BatchNormImpl.hpp"
++#include "aidge/backend/cpu/operator/BatchNormImpl_kernels.hpp"
+ #include "aidge/data/Data.hpp"
+ #include "aidge/data/Tensor.hpp"
+ #include "aidge/graph/Node.hpp"
+ #include "aidge/operator/BatchNorm.hpp"
+ #include "aidge/utils/ArrayHelpers.hpp"
++#include "aidge/utils/TensorUtils.hpp"
+ 
+ #include <catch2/catch_test_macros.hpp>
+ 
+ #include <cmath>   // std::abs
+ #include <cstddef> // std::size_t
+ #include <memory>
++#include <vector>
+ 
+ using namespace Aidge;
+ 
+@@ -95,4 +98,112 @@ TEST_CASE("[cpu/operator] BatchNorm(forward)", "[BatchNorm][CPU]")
+ 
+     // std::cout << static_cast<Tensor>((*op)["weight"])[0][0][0][0] <<
+     // std::endl;
+-}
+\ No newline at end of file
++}
++
++TEST_CASE("[cpu/operator] BatchNorm(backward)", "[BatchNorm][CPU][Backward]")
++{
++    const auto op = std::static_pointer_cast<BatchNorm_Op<2>>(
++        BatchNorm<2>(2, 0.0F, 0.1F, "mybatchnorm")->getOperator());
++    const auto input = std::make_shared<Tensor>(Array4D<float, 2, 2, 1, 2>{
++        {{{{1, 2}}, {{3, 4}}}, {{{5, 6}}, {{7, 8}}}}});
++    const auto scale = std::make_shared<Tensor>(Array1D<float, 2>{{2, 3}});
++    const auto shift = std::make_shared<Tensor>(Array1D<float, 2>{{1, 1}});
++    const auto mean = std::make_shared<Tensor>(Array1D<float, 2>{{1, 2}});
++    const auto var = std::make_shared<Tensor>(Array1D<float, 2>{{4, 16}});
++    op->associateInput(0, input);
++    op->associateInput(1, scale);
++    op->associateInput(2, shift);
++    op->associateInput(3, mean);
++    op->associateInput(4, var);
++    op->setDataType(DataType::Float32);
++    op->setBackend("cpu");
++    op->forwardDims();
++    op->forward();
++
++    op->getOutput(0)->setGrad(
++        std::make_shared<Tensor>(Array4D<float, 2, 2, 1, 2>{
++            {{{{1, -1}}, {{2, 4}}}, {{{3, 0}}, {{-2, 1}}}}}));
++    op->backward();
++
++    // The mean and the variance are constants: grad * scale / sqrt(var)
++    REQUIRE(approxEq<float>(
++        *input->grad(),
++        Tensor(Array4D<float, 2, 2, 1, 2>{
++            {{{{1, -1}}, {{1.5, 3}}}, {{{3, 0}}, {{-1.5, 0.75}}}}})));
++    REQUIRE(
++        approxEq<float>(*scale->grad(), Tensor(Array1D<float, 2>{{5.5, 1.5}})));
++    REQUIRE(approxEq<float>(*shift->grad(), Tensor(Array1D<float, 2>{{3, 5}})));
++}
++
++TEST_CASE("[cpu/operator] BatchNorm(backward), numerical gradient",
++          "[BatchNorm][CPU][Backward]")
++{
++    const float epsilon = 0.01F;
++    const std::vector<DimSize_t> dims = {3, 2, 2, 2};
++    std::vector<double> input(24), gradOutput(24);
++    for (std::size_t i = 0; i < input.size(); ++i) {
++        input[i] = std::sin(1.7 * i) + 0.1 * i;
++        gradOutput[i] = std::cos(2.3 * i);
++    }
++    std::vector<double> scale = {0.7, -1.3};
++    std::vector<double> shift = {0.2, 0.5};
++    const std::vector<double> mean = {0.4, -0.3};
++    const std::vector<double> var = {1.5, 0.6};
++
++    for (const bool freeze : {true, false}) {
++        const auto loss = [&]() {
++            // The forward kernel updates the running mean and variance
++            std::vector<double> runningMean = mean, runningVar = var;
++            std::vector<double> output(input.size());
++            BatchNormImpl2D_cpu_forward_kernel<double, double, double>(
++                epsilon,
++                0.9F,
++                dims,
++                input.data(),
++                scale.data(),
++                shift.data(),
++                runningMean.data(),
++                runningVar.data(),
++                output.data(),
++                freeze);
++            double sum = 0.0;
++            for (std::size_t i = 0; i < output.size(); ++i) {
++                sum += output[i] * gradOutput[i];
++            }
++            return sum;
++        };
++
++        std::vector<double> gradInput(24, 0.0), gradScale(2, 0.0),
++            gradShift(2, 0.0);
++        BatchNormImpl2D_cpu_backward_kernel<double, double, double>(
++            epsilon,
++            dims,
++            input.data(),
++            scale.data(),
++            mean.data(),
++            var.data(),
++            gradOutput.data(),
++            gradInput.data(),
++            gradScale.data(),
++            gradShift.data(),
++            freeze);
++
++        const auto check = [&](std::vector<double> &values,
++                               const std::vector<double> &grad) {
++            const double step = 1e-5;
++            for (std::size_t i = 0; i < values.size(); ++i) {
++                const double value = values[i];
++                values[i] = value + step;
++                const double lossPlus = loss();
++                values[i] = value - step;
++                const double lossMinus = loss();
++                values[i] = value;
++                REQUIRE(std::abs((lossPlus - lossMinus) / (2.0 * step) -
++                                 grad[i]) < 1e-7);
++            }
++        };
++        check(input, gradInput);
++        check(scale, gradScale);
++        check(shift, gradShift);
++    }
++}
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_ConvDepthWiseImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_ConvDepthWiseImpl.cpp
+index 34df53f19099db19907823c3f4cfe188d95bbf91..b3693cef56287135af51f777497147c87c33368e 100644
+--- a/aidge/aidge_backend_cpu/unit_tests/operator/Test_ConvDepthWiseImpl.cpp
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_ConvDepthWiseImpl.cpp
+@@ -20,10 +20,119 @@
+ 
+ #include <fmt/core.h>
+ 
++#include <array>
+ #include <memory>
++#include <vector>
+ 
+ using namespace Aidge;
+ 
++TEST_CASE("[cpu/operator] ConvDepthWise(backward)",
++          "[ConvDepthWise][CPU][Backward]")
++{
++    const auto tensor = [](const std::vector<DimSize_t> &dims,
++                           const std::vector<float> &values) {
++        const auto result = std::make_shared<Tensor>(dims);
++        result->toBackend("cpu");
++        REQUIRE(result->size() == values.size());
++        for (std::size_t i = 0; i < values.size(); ++i) {
++            result->set<float>(i, values[i]);
++        }
++        return result;
++    };
++    const auto run = [](const std::shared_ptr<Node> &node,
++                        const std::shared_ptr<Tensor> &input,
++                        const std::shared_ptr<Tensor> &weights,
++                        const std::shared_ptr<Tensor> &biases,
++                        const std::shared_ptr<Tensor> &gradOutput) {
++        const auto op =
++            std::static_pointer_cast<OperatorTensor>(node->getOperator());
++        op->associateInput(0, input);
++        op->associateInput(1, weights);
++        if (biases) {
++            op->associateInput(2, biases);
++        }
++        op->setDataType(DataType::Float32);
++        op->setBackend("cpu");
++        op->forwardDims();
++        op->forward();
++        REQUIRE(op->getOutput(0)->dims() == gradOutput->dims());
++        op->getOutput(0)->setGrad(gradOutput);
++        op->backward();
++    };
++
++    SECTION("1D, dilation")
++    {
++        const auto input =
++            tensor({2, 2, 5}, {1,  2,  3,  4,  5,  6,  7,  8,  9,  10,
++                               11, 12, 13, 14, 15, 16, 17, 18, 19, 20});
++        const auto weights = tensor({2, 1, 2}, {1, 2, 3, 4});
++        const auto biases = tensor({2}, {1, 2});
++        run(ConvDepthWise1D(2, {2}, "", {1}, {2}),
++            input,
++            weights,
++            biases,
++            tensor({2, 2, 3}, {1, 0, 2, -1, 1, 0, 3, 0, 1, 0, -2, 1}));
++        REQUIRE(approxEq<float>(
++            *input->grad(),
++            *tensor({2, 2, 5}, {1, 0, 4, 0, 4, -3, 3,  -4, 4,  0,
++                                3, 0, 7, 0, 2, 0,  -6, 3,  -8, 4})));
++        REQUIRE(approxEq<float>(*weights->grad(),
++                                *tensor({2, 1, 2}, {53, 67, -15, -17})));
++        REQUIRE(approxEq<float>(*biases->grad(), *tensor({2}, {7, -1})));
++    }
++
++    SECTION("2D, stride")
++    {
++        const auto input = tensor(
++            {1, 2, 3, 4}, {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12,
++                           13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24});
++        const auto weights = tensor({2, 1, 2, 2}, {1, 2, 3, 4, 5, 6, 7, 8});
++        const auto biases = tensor({2}, {1, 2});
++        run(ConvDepthWise2D(2, {2, 2}, "", {1, 2}),
++            input,
++            weights,
++            biases,
++            tensor({1, 2, 2, 2}, {1, 2, 0, -1, 3, 0, 1, 1}));
++        REQUIRE(approxEq<float>(
++            *input->grad(),
++            *tensor({1, 2, 3, 4}, {1,  2,  2, 4, 3,  4,  5, 6, 0, 0, -3, -4,
++                                   15, 18, 0, 0, 26, 30, 5, 6, 7, 8, 7,  8})));
++        REQUIRE(approxEq<float>(
++            *weights->grad(),
++            *tensor({2, 1, 2, 2}, {0, 2, 8, 10, 75, 80, 95, 100})));
++        REQUIRE(approxEq<float>(*biases->grad(), *tensor({2}, {2, 5})));
++    }
++
++    SECTION("No bias, accumulation")
++    {
++        const auto input = tensor(
++            {1, 2, 3, 4}, {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12,
++                           13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24});
++        const auto weights = tensor({2, 1, 2, 2}, {1, 2, 3, 4, 5, 6, 7, 8});
++        const auto node = ConvDepthWise2D(2, {2, 2}, "", {1, 2}, {1, 1}, true);
++        run(node,
++            input,
++            weights,
++            nullptr,
++            tensor({1, 2, 2, 2}, {1, 2, 0, -1, 3, 0, 1, 1}));
++        node->getOperator()->backward();
++        const auto twice = [&](std::vector<float> values) {
++            for (auto &value : values) {
++                value *= 2;
++            }
++            return values;
++        };
++        REQUIRE(approxEq<float>(
++            *input->grad(),
++            *tensor({1, 2, 3, 4},
++                    twice({1,  2,  2, 4, 3,  4,  5, 6, 0, 0, -3, -4,
++                           15, 18, 0, 0, 26, 30, 5, 6, 7, 8, 7,  8}))));
++        REQUIRE(approxEq<float>(
++            *weights->grad(),
++            *tensor({2, 1, 2, 2}, twice({0, 2, 8, 10, 75, 80, 95, 100}))));
++    }
++}
++
+ /**
+  * @brief ConvDepthWise reference cpp backend forward implementation tests.
+  *
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_ConvImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_ConvImpl.cpp
+index 23434c04910c170aae409c3153e7ab96d485bde7..074f9839c696edfee6566c53fcc2f72a2d89d4f8 100644
+--- a/aidge/aidge_backend_cpu/unit_tests/operator/Test_ConvImpl.cpp
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_ConvImpl.cpp
+@@ -22,7 +22,11 @@
+ 
+ #include <fmt/core.h>
+ 
++#include <algorithm>
++#include <array>
++#include <cmath>
+ #include <memory>
++#include <vector>
+ 
+ namespace Aidge {
+ 
+@@ -4580,6 +4584,128 @@ TEST_CASE("[cpu/operator] Conv(backward)", "[Conv][CPU]")
+                                              *expectedBiasesGrad));
+             }
+         }
++
++        SECTION("Random values, compared to the definition")
++        {
++            struct Config
++            {
++                std::array<DimSize_t, DIM> kernel, data, stride, dilation;
++            };
++            // Output rows shorter and longer than 8, multiple of 8 or not
++            const std::vector<Config> configs = {
++                {{3, 3}, {5, 6}, {1, 1}, {1, 1}},
++                {{3, 3}, {7, 18}, {1, 1}, {1, 1}},
++                {{3, 3}, {6, 21}, {1, 1}, {1, 1}},
++                {{1, 1}, {4, 19}, {1, 1}, {1, 1}},
++                {{3, 3}, {9, 35}, {2, 2}, {1, 1}},
++                {{1, 1}, {6, 20}, {2, 2}, {1, 1}},
++                {{2, 3}, {8, 24}, {1, 1}, {3, 2}},
++                {{5, 2}, {12, 40}, {2, 3}, {2, 3}},
++            };
++            constexpr DimSize_t batchSize = 2;
++            constexpr DimSize_t inChannels = 3;
++            constexpr DimSize_t outChannels = 4;
++
++            for (const auto &c : configs) {
++                CAPTURE(c.kernel, c.data, c.stride, c.dilation);
++                std::array<DimSize_t, DIM> outSize;
++                for (DimSize_t d = 0; d < DIM; ++d) {
++                    outSize[d] =
++                        (c.data[d] - c.dilation[d] * (c.kernel[d] - 1) - 1) /
++                            c.stride[d] +
++                        1;
++                }
++
++                const auto randomTensor =
++                    [](const std::vector<DimSize_t> &dims) {
++                        auto tensor = std::make_shared<Tensor>(dims);
++                        tensor->toDtype(DataType::Float32);
++                        tensor->toBackend("cpu");
++                        uniformFiller<float>(tensor, -1.0f, 1.0f);
++                        return tensor;
++                    };
++                auto input =
++                    randomTensor({batchSize, inChannels, c.data[0], c.data[1]});
++                auto weights = randomTensor(
++                    {outChannels, inChannels, c.kernel[0], c.kernel[1]});
++                auto biases = randomTensor({outChannels});
++                auto outputGrad = randomTensor(
++                    {batchSize, outChannels, outSize[0], outSize[1]});
++
++                auto op = setupTestConv<DIM>(batchSize,
++                                             inChannels,
++                                             outChannels,
++                                             c.kernel,
++                                             c.data,
++                                             c.stride,
++                                             c.dilation,
++                                             {0, 0, 0, 0},
++                                             input,
++                                             weights,
++                                             biases);
++                op->getOutput(0)->setGrad(outputGrad);
++                REQUIRE_NOTHROW(op->backward());
++
++                std::vector<double> inputRef(input->size(), 0.0);
++                std::vector<double> weightsRef(weights->size(), 0.0);
++                for (DimSize_t b = 0; b < batchSize; ++b)
++                    for (DimSize_t oC = 0; oC < outChannels; ++oC)
++                        for (DimSize_t oX = 0; oX < outSize[0]; ++oX)
++                            for (DimSize_t oY = 0; oY < outSize[1]; ++oY)
++                                for (DimSize_t iC = 0; iC < inChannels; ++iC)
++                                    for (DimSize_t kX = 0; kX < c.kernel[0];
++                                         ++kX)
++                                        for (DimSize_t kY = 0; kY < c.kernel[1];
++                                             ++kY)
++                                        {
++                                            const DimSize_t iX =
++                                                oX * c.stride[0] +
++                                                kX * c.dilation[0];
++                                            const DimSize_t iY =
++                                                oY * c.stride[1] +
++                                                kY * c.dilation[1];
++                                            const DimSize_t i =
++                                                ((b * inChannels + iC) *
++                                                     c.data[0] +
++                                                 iX) *
++                                                    c.data[1] +
++                                                iY;
++                                            const DimSize_t k =
++                                                ((oC * inChannels + iC) *
++                                                     c.kernel[0] +
++                                                 kX) *
++                                                    c.kernel[1] +
++                                                kY;
++                                            const double grad =
++                                                outputGrad->get<float>(
++                                                    ((b * outChannels + oC) *
++                                                         outSize[0] +
++                                                     oX) *
++                                                        outSize[1] +
++                                                    oY);
++                                            inputRef[i] +=
++                                                weights->get<float>(k) * grad;
++                                            weightsRef[k] +=
++                                                input->get<float>(i) * grad;
++                                        }
++
++                double inputError = 0.0, weightsError = 0.0;
++                for (DimSize_t i = 0; i < inputRef.size(); ++i) {
++                    inputError = std::max(
++                        inputError,
++                        std::abs(op->getInput(0)->grad()->get<float>(i) -
++                                 inputRef[i]));
++                }
++                for (DimSize_t k = 0; k < weightsRef.size(); ++k) {
++                    weightsError = std::max(
++                        weightsError,
++                        std::abs(op->getInput(1)->grad()->get<float>(k) -
++                                 weightsRef[k]));
++                }
++                CHECK(inputError < 1e-4);
++                CHECK(weightsError < 1e-4);
++            }
++        }
+     }
+     SECTION("3D")
+     {
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_DropoutImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_DropoutImpl.cpp
+index 2d0567630ac08b04388b21eb8901e1db85165a52..865dcc9e40c8b7a2911044a859863076c8feca8d 100644
+--- a/aidge/aidge_backend_cpu/unit_tests/operator/Test_DropoutImpl.cpp
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_DropoutImpl.cpp
+@@ -18,6 +18,7 @@
+ 
+ #include <cstddef> // std::size_t
+ #include <memory>
++#include <vector>
+ 
+ using namespace Aidge;
+ 
+@@ -279,3 +280,53 @@ TEST_CASE("[cpu/operator] Dropout(forward - inference mode / MC dropout)",
+         }
+     }
+ }
++
++TEST_CASE("[cpu/operator] Dropout(backward)", "[Dropout][CPU][Backward]")
++{
++    constexpr std::size_t nbElements = 100;
++    const auto input =
++        std::make_shared<Tensor>(std::vector<DimSize_t>{nbElements});
++    input->toBackend("cpu");
++    for (std::size_t i = 0; i < nbElements; ++i) {
++        input->set<float>(i, static_cast<float>(i) + 1.0f);
++    }
++
++    const auto run = [&](bool trainingMode) {
++        const auto node = Dropout(0.25f, trainingMode, 42);
++        const auto op =
++            std::static_pointer_cast<OperatorTensor>(node->getOperator());
++        op->associateInput(0, input);
++        op->setBackend("cpu");
++        op->forwardDType();
++        op->forwardDims();
++        op->forward();
++        // Dropout is linear: with the input as gradient of the output, the
++        // gradient of the input is equal to the output.
++        op->getOutput(0)->setGrad(std::make_shared<Tensor>(input->clone()));
++        op->backward();
++        return op;
++    };
++
++    SECTION("Training mode")
++    {
++        const auto op = run(true);
++        const auto &output = *op->getOutput(0);
++        std::size_t nbZeros = 0;
++        for (std::size_t i = 0; i < nbElements; ++i) {
++            nbZeros += (output.get<float>(i) == 0.0f);
++        }
++        REQUIRE(nbZeros > 0);
++        REQUIRE(nbZeros < nbElements);
++        REQUIRE(approxEq<float>(*input->grad(), output));
++
++        // The gradients are accumulated, with the same mask
++        op->backward();
++        REQUIRE(approxEq<float>(*input->grad(), output + output));
++    }
++
++    SECTION("Inference mode")
++    {
++        run(false);
++        REQUIRE(approxEq<float>(*input->grad(), *input));
++    }
++}
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_ErfImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_ErfImpl.cpp
+index 66e570be661c87dd706abf671455212f33b2d2fa..a902bbb0a33c48964f845ddde7e43c8b30f3c023 100644
+--- a/aidge/aidge_backend_cpu/unit_tests/operator/Test_ErfImpl.cpp
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_ErfImpl.cpp
+@@ -84,4 +84,44 @@ TEST_CASE("[cpu/operator] Erf(forward)")
+         REQUIRE(
+             approxEq<float>(*(op->getOutput(0)), expectedOutput, 1e-5f, 1e-8f));
+     }
+-}
+\ No newline at end of file
++}
++
++TEST_CASE("[cpu/operator] Erf(backward)", "[Erf][CPU][Backward]")
++{
++    const auto input =
++        std::make_shared<Tensor>(Array1D<double, 4>{{-1.0, 0.0, 0.5, 2.0}});
++    const auto gradOutput =
++        std::make_shared<Tensor>(Array1D<double, 4>{{1.0, 2.0, -1.0, 3.0}});
++    // gradOutput * 2 / sqrt(pi) * exp(-input^2)
++    const Tensor expected(Array1D<double, 4>{
++        {0.41510749742, 2.25675833419, -0.87878257893, 0.06200096009}});
++
++    const auto check = [&](DataType dtype) {
++        const auto typedInput = std::make_shared<Tensor>(input->clone());
++        const auto typedGrad = std::make_shared<Tensor>(gradOutput->clone());
++        typedInput->toDtype(dtype);
++        typedGrad->toDtype(dtype);
++
++        auto op = std::make_shared<Erf_Op>();
++        op->associateInput(0, typedInput);
++        op->setDataType(dtype);
++        op->setBackend("cpu");
++        op->forwardDims();
++        op->forward();
++        op->getOutput(0)->setGrad(typedGrad);
++        op->backward();
++
++        Tensor grad = typedInput->grad()->clone();
++        grad.toDtype(DataType::Float64);
++        REQUIRE(approxEq<double>(grad, expected, 1e-6, 1e-7));
++
++        // The gradients are accumulated
++        op->backward();
++        grad = typedInput->grad()->clone();
++        grad.toDtype(DataType::Float64);
++        REQUIRE(approxEq<double>(grad, expected + expected, 1e-6, 1e-7));
++    };
++
++    SECTION("Float32") { check(DataType::Float32); }
++    SECTION("Float64") { check(DataType::Float64); }
++}
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_GlobalAveragePoolingImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_GlobalAveragePoolingImpl.cpp
+index fbcd9e47099e8410f8307a729d389f63e018f6bd..be32f16550383769d6b2389adac99374a93ea838 100644
+--- a/aidge/aidge_backend_cpu/unit_tests/operator/Test_GlobalAveragePoolingImpl.cpp
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_GlobalAveragePoolingImpl.cpp
+@@ -638,4 +638,34 @@ TEST_CASE("[cpu/operator] GlobalAveragePooling", "[GlobalAveragePooling][CPU]")
+         }
+     }
+ }
++
++TEST_CASE("[cpu/operator] GlobalAveragePooling(backward)",
++          "[GlobalAveragePooling][CPU][Backward]")
++{
++    const auto input = std::make_shared<Tensor>(
++        Array4D<float, 1, 2, 2, 2>{{{{{1, 2}, {3, 4}}, {{5, 6}, {7, 8}}}}});
++    const auto op = std::static_pointer_cast<OperatorTensor>(
++        GlobalAveragePooling()->getOperator());
++    op->associateInput(0, input);
++    op->setDataType(DataType::Float32);
++    op->setBackend("cpu");
++    op->forwardDims();
++    op->forward();
++
++    const auto gradOutput =
++        std::make_shared<Tensor>(Array1D<float, 2>{{4.0f, -2.0f}});
++    gradOutput->resize(op->getOutput(0)->dims());
++    op->getOutput(0)->setGrad(gradOutput);
++    op->backward();
++
++    const Tensor expected(Array4D<float, 1, 2, 2, 2>{
++        {{{{1.0f, 1.0f}, {1.0f, 1.0f}}, {{-0.5f, -0.5f}, {-0.5f, -0.5f}}}}});
++    REQUIRE(approxEq<float>(*input->grad(), expected));
++
++    // The gradient is accumulated
++    op->backward();
++    const Tensor expectedTwice(Array4D<float, 1, 2, 2, 2>{
++        {{{{2.0f, 2.0f}, {2.0f, 2.0f}}, {{-1.0f, -1.0f}, {-1.0f, -1.0f}}}}});
++    REQUIRE(approxEq<float>(*input->grad(), expectedTwice));
++}
+ } // namespace Aidge
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_LeakyReLUImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_LeakyReLUImpl.cpp
+index b13fd9a5d1b75afd17fbcb3a042fe2e993683324..1ffbeca2ffae5c8a4b1a62bfd82dbef8cdcd7707 100644
+--- a/aidge/aidge_backend_cpu/unit_tests/operator/Test_LeakyReLUImpl.cpp
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_LeakyReLUImpl.cpp
+@@ -188,4 +188,28 @@ TEST_CASE("[cpu/operator] LeakyReLU(forward)", "[LeakyReLU][CPU]")
+             REQUIRE(tensorsAreEqual(*op->getOutput(0), *expectedOutput));
+         }
+     }
+-}
+\ No newline at end of file
++}
++
++TEST_CASE("[cpu/operator] LeakyReLU(backward)", "[LeakyReLU][CPU][Backward]")
++{
++    const auto input = std::make_shared<Tensor>(
++        Array1D<float, 5>{{-2.0f, -0.5f, 0.0f, 0.5f, 2.0f}});
++    const auto op = std::static_pointer_cast<OperatorTensor>(
++        LeakyReLU(0.1f)->getOperator());
++    op->associateInput(0, input);
++    op->setDataType(DataType::Float32);
++    op->setBackend("cpu");
++    op->forward();
++
++    op->getOutput(0)->setGrad(std::make_shared<Tensor>(
++        Array1D<float, 5>{{1.0f, -2.0f, 3.0f, 4.0f, -5.0f}}));
++    op->backward();
++    const Tensor expected(Array1D<float, 5>{{0.1f, -0.2f, 0.3f, 4.0f, -5.0f}});
++    REQUIRE(approxEq<float>(*input->grad(), expected));
++
++    // The gradient is accumulated, and the previous one is not used
++    op->backward();
++    const Tensor expectedTwice(
++        Array1D<float, 5>{{0.2f, -0.4f, 0.6f, 8.0f, -10.0f}});
++    REQUIRE(approxEq<float>(*input->grad(), expectedTwice));
++}
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_MatMulImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_MatMulImpl.cpp
+index 93c131910b36f927e09e07d11977f862e767e3a1..d36d26ca3f112cb86b213d9a6c2e5950a4f6c12f 100644
+--- a/aidge/aidge_backend_cpu/unit_tests/operator/Test_MatMulImpl.cpp
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_MatMulImpl.cpp
+@@ -307,4 +307,86 @@ TEST_CASE("[cpu/operator] MatMul(forward)", "[MatMul][CPU]")
+         myMatMul->forward();
+     }
+ }
+-} // namespace Aidge
+\ No newline at end of file
++
++TEST_CASE("[cpu/operator] MatMul(backward)", "[MatMul][CPU][Backward]")
++{
++    const auto run = [](const std::shared_ptr<Tensor> &input0,
++                        const std::shared_ptr<Tensor> &input1,
++                        const std::shared_ptr<Tensor> &gradOutput) {
++        const auto op =
++            std::static_pointer_cast<OperatorTensor>(MatMul()->getOperator());
++        op->associateInput(0, input0);
++        op->associateInput(1, input1);
++        op->setDataType(DataType::Float32);
++        op->setBackend("cpu");
++        op->forwardDims();
++        op->forward();
++        REQUIRE(op->getOutput(0)->size() == gradOutput->size());
++        gradOutput->resize(op->getOutput(0)->dims());
++        op->getOutput(0)->setGrad(gradOutput);
++        op->backward();
++    };
++
++    const auto matrix =
++        std::make_shared<Tensor>(Array2D<float, 2, 3>{{{1, 2, 3}, {4, 5, 6}}});
++
++    SECTION("2D inputs")
++    {
++        const auto other = std::make_shared<Tensor>(
++            Array2D<float, 3, 2>{{{1, 2}, {3, 4}, {5, 6}}});
++        run(matrix,
++            other,
++            std::make_shared<Tensor>(Array1D<float, 4>{{1, 0, 2, -1}}));
++
++        const Tensor expected0(Array2D<float, 2, 3>{{{1, 3, 5}, {0, 2, 4}}});
++        const Tensor expected1(
++            Array2D<float, 3, 2>{{{9, -4}, {12, -5}, {15, -6}}});
++        REQUIRE(approxEq<float>(*matrix->grad(), expected0));
++        REQUIRE(approxEq<float>(*other->grad(), expected1));
++    }
++
++    SECTION("1D inputs")
++    {
++        const auto column =
++            std::make_shared<Tensor>(Array1D<float, 3>{{1, 2, 3}});
++        run(matrix,
++            column,
++            std::make_shared<Tensor>(Array1D<float, 2>{{1, -1}}));
++        const Tensor expected0(Array2D<float, 2, 3>{{{1, 2, 3}, {-1, -2, -3}}});
++        const Tensor expected1(Array1D<float, 3>{{-3, -3, -3}});
++        REQUIRE(approxEq<float>(*matrix->grad(), expected0));
++        REQUIRE(approxEq<float>(*column->grad(), expected1));
++
++        const auto row = std::make_shared<Tensor>(Array1D<float, 2>{{1, 2}});
++        const auto other = std::make_shared<Tensor>(
++            Array2D<float, 2, 3>{{{1, 2, 3}, {4, 5, 6}}});
++        run(row, other, std::make_shared<Tensor>(Array1D<float, 3>{{1, 0, 2}}));
++        const Tensor expectedRow(Array1D<float, 2>{{7, 16}});
++        const Tensor expectedOther(
++            Array2D<float, 2, 3>{{{1, 0, 2}, {2, 0, 4}}});
++        REQUIRE(approxEq<float>(*row->grad(), expectedRow));
++        REQUIRE(approxEq<float>(*other->grad(), expectedOther));
++    }
++
++    SECTION("Broadcasting of the two inputs")
++    {
++        // {2, 1, 1, 2} x {3, 2, 1} -> {2, 3, 1, 1}
++        const auto input0 =
++            std::make_shared<Tensor>(Array1D<float, 4>{{1, 2, 3, 4}});
++        input0->resize({2, 1, 1, 2});
++        const auto input1 =
++            std::make_shared<Tensor>(Array1D<float, 6>{{1, 2, 3, 4, 5, 6}});
++        input1->resize({3, 2, 1});
++        run(input0,
++            input1,
++            std::make_shared<Tensor>(Array1D<float, 6>{{1, 2, 3, 4, 5, 6}}));
++
++        Tensor expected0(Array1D<float, 4>{{22, 28, 49, 64}});
++        expected0.resize({2, 1, 1, 2});
++        Tensor expected1(Array1D<float, 6>{{13, 18, 17, 24, 21, 30}});
++        expected1.resize({3, 2, 1});
++        REQUIRE(approxEq<float>(*input0->grad(), expected0));
++        REQUIRE(approxEq<float>(*input1->grad(), expected1));
++    }
++}
++} // namespace Aidge
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_ReduceMaxImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_ReduceMaxImpl.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..f5b746223bdf82b0109eebbc4693b5c4a8a7473b
+--- /dev/null
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_ReduceMaxImpl.cpp
+@@ -0,0 +1,116 @@
++/********************************************************************************
++ * Copyright (c) 2026 CEA-List
++ *
++ * This program and the accompanying materials are made available under the
++ * terms of the Eclipse Public License 2.0 which is available at
++ * http://www.eclipse.org/legal/epl-2.0.
++ *
++ * SPDX-License-Identifier: EPL-2.0
++ *
++ ********************************************************************************/
++
++#include "aidge/backend/cpu/operator/ReduceMaxImpl.hpp"
++#include "aidge/data/Tensor.hpp"
++#include "aidge/operator/OperatorTensor.hpp"
++#include "aidge/operator/ReduceMax.hpp"
++#include "aidge/utils/ArrayHelpers.hpp"
++#include "aidge/utils/TensorUtils.hpp"
++
++#include <catch2/catch_test_macros.hpp>
++
++#include <cstdint>
++#include <memory>
++#include <vector>
++
++using namespace Aidge;
++
++TEST_CASE("[cpu/operator] ReduceMax(backward)", "[ReduceMax][CPU][Backward]")
++{
++    const auto run = [](const std::shared_ptr<Tensor> &input,
++                        const std::vector<std::int32_t> &axes,
++                        bool keepDims,
++                        const std::shared_ptr<Tensor> &gradOutput,
++                        bool noopWithEmptyAxes = false) {
++        const auto op = std::static_pointer_cast<OperatorTensor>(
++            ReduceMax(axes, keepDims, noopWithEmptyAxes)->getOperator());
++        op->associateInput(0, input);
++        op->setDataType(input->dtype());
++        op->setBackend("cpu");
++        op->forwardDims();
++        op->forward();
++        gradOutput->resize(op->getOutput(0)->dims());
++        op->getOutput(0)->setGrad(gradOutput);
++        op->backward();
++    };
++
++    const auto input =
++        std::make_shared<Tensor>(Array2D<float, 2, 3>{{{1, 9, 2}, {5, 4, 5}}});
++
++    for (const bool keepDims : {true, false}) {
++        SECTION(keepDims ? "Last axis, dims kept" : "Last axis")
++        {
++            // Two elements of the second row are equal: they share the gradient
++            run(input,
++                {-1},
++                keepDims,
++                std::make_shared<Tensor>(Array1D<float, 2>{{6.0f, -3.0f}}));
++            const Tensor expected(Array2D<float, 2, 3>{
++                {{0.0f, 6.0f, 0.0f}, {-1.5f, 0.0f, -1.5f}}});
++            REQUIRE(approxEq<float>(*input->grad(), expected));
++        }
++
++        SECTION(keepDims ? "First axis, dims kept" : "First axis")
++        {
++            run(input,
++                {0},
++                keepDims,
++                std::make_shared<Tensor>(
++                    Array1D<float, 3>{{1.0f, 2.0f, 3.0f}}));
++            const Tensor expected(
++                Array2D<float, 2, 3>{{{0.0f, 2.0f, 0.0f}, {1.0f, 0.0f, 3.0f}}});
++            REQUIRE(approxEq<float>(*input->grad(), expected));
++        }
++
++        SECTION(keepDims ? "All axes, dims kept" : "All axes")
++        {
++            run(input,
++                {0, 1},
++                keepDims,
++                std::make_shared<Tensor>(Array1D<float, 1>{{12.0f}}));
++            const Tensor expected(Array2D<float, 2, 3>{
++                {{0.0f, 12.0f, 0.0f}, {0.0f, 0.0f, 0.0f}}});
++            REQUIRE(approxEq<float>(*input->grad(), expected));
++        }
++    }
++
++    SECTION("No axes: all of them are reduced")
++    {
++        run(input,
++            {},
++            true,
++            std::make_shared<Tensor>(Array1D<float, 1>{{12.0f}}));
++        const Tensor expected(
++            Array2D<float, 2, 3>{{{0.0f, 12.0f, 0.0f}, {0.0f, 0.0f, 0.0f}}});
++        REQUIRE(approxEq<float>(*input->grad(), expected));
++    }
++
++    SECTION("No axes with noop_with_empty_axes: nothing is reduced")
++    {
++        const Tensor expected(
++            Array2D<float, 2, 3>{{{1.0f, 2.0f, 3.0f}, {4.0f, 5.0f, 6.0f}}});
++        run(input, {}, true, std::make_shared<Tensor>(expected.clone()), true);
++        REQUIRE(approxEq<float>(*input->grad(), expected));
++    }
++
++    SECTION("Float64")
++    {
++        const auto input64 =
++            std::make_shared<Tensor>(Array1D<double, 4>{{1.0, 3.0, 3.0, 2.0}});
++        run(input64,
++            {0},
++            true,
++            std::make_shared<Tensor>(Array1D<double, 1>{{1.0}}));
++        const Tensor expected(Array1D<double, 4>{{0.0, 0.5, 0.5, 0.0}});
++        REQUIRE(approxEq<double>(*input64->grad(), expected));
++    }
++}
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_ReduceMeanImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_ReduceMeanImpl.cpp
+index a7c2668a5cb55d65e63feecf220e17f98b60fa81..70f77ceedc9b0f75b9e9df4fc95d3ca1d8797daf 100644
+--- a/aidge/aidge_backend_cpu/unit_tests/operator/Test_ReduceMeanImpl.cpp
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_ReduceMeanImpl.cpp
+@@ -308,4 +308,58 @@ TEST_CASE("[cpu/operator] ReduceMean(forward)", "[ReduceMean][CPU]")
+             REQUIRE(tensorsAreEqual(*op->getOutput(0), *myInput));
+         }
+     }
+-}
+\ No newline at end of file
++}
++
++TEST_CASE("[cpu/operator] ReduceMean(backward)", "[ReduceMean][CPU][Backward]")
++{
++    const auto input =
++        std::make_shared<Tensor>(Array2D<float, 2, 3>{{{1, 2, 3}, {4, 5, 6}}});
++
++    const auto run = [&](const std::vector<std::int32_t> &axes,
++                         bool keepDims,
++                         const std::shared_ptr<Tensor> &gradOutput) {
++        const auto op = std::static_pointer_cast<OperatorTensor>(
++            ReduceMean(axes, keepDims)->getOperator());
++        op->associateInput(0, input);
++        op->setDataType(DataType::Float32);
++        op->setBackend("cpu");
++        op->forwardDims();
++        op->forward();
++        gradOutput->resize(op->getOutput(0)->dims());
++        op->getOutput(0)->setGrad(gradOutput);
++        op->backward();
++    };
++
++    for (const bool keepDims : {true, false}) {
++        SECTION(keepDims ? "Last axis, dims kept" : "Last axis")
++        {
++            run({-1},
++                keepDims,
++                std::make_shared<Tensor>(Array1D<float, 2>{{6.0f, -3.0f}}));
++            const Tensor expected(Array2D<float, 2, 3>{
++                {{2.0f, 2.0f, 2.0f}, {-1.0f, -1.0f, -1.0f}}});
++            REQUIRE(approxEq<float>(*input->grad(), expected));
++        }
++
++        SECTION(keepDims ? "First axis, dims kept" : "First axis")
++        {
++            run({0},
++                keepDims,
++                std::make_shared<Tensor>(
++                    Array1D<float, 3>{{1.0f, 2.0f, 3.0f}}));
++            const Tensor expected(
++                Array2D<float, 2, 3>{{{0.5f, 1.0f, 1.5f}, {0.5f, 1.0f, 1.5f}}});
++            REQUIRE(approxEq<float>(*input->grad(), expected));
++        }
++
++        SECTION(keepDims ? "All axes, dims kept" : "All axes")
++        {
++            run({0, 1},
++                keepDims,
++                std::make_shared<Tensor>(Array1D<float, 1>{{12.0f}}));
++            const Tensor expected(
++                Array2D<float, 2, 3>{{{2.0f, 2.0f, 2.0f}, {2.0f, 2.0f, 2.0f}}});
++            REQUIRE(approxEq<float>(*input->grad(), expected));
++        }
++    }
++}
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_ReduceMinImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_ReduceMinImpl.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..bde257d34d9bb2fdce614986f471de594e18ca9f
+--- /dev/null
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_ReduceMinImpl.cpp
+@@ -0,0 +1,116 @@
++/********************************************************************************
++ * Copyright (c) 2026 CEA-List
++ *
++ * This program and the accompanying materials are made available under the
++ * terms of the Eclipse Public License 2.0 which is available at
++ * http://www.eclipse.org/legal/epl-2.0.
++ *
++ * SPDX-License-Identifier: EPL-2.0
++ *
++ ********************************************************************************/
++
++#include "aidge/backend/cpu/operator/ReduceMinImpl.hpp"
++#include "aidge/data/Tensor.hpp"
++#include "aidge/operator/OperatorTensor.hpp"
++#include "aidge/operator/ReduceMin.hpp"
++#include "aidge/utils/ArrayHelpers.hpp"
++#include "aidge/utils/TensorUtils.hpp"
++
++#include <catch2/catch_test_macros.hpp>
++
++#include <cstdint>
++#include <memory>
++#include <vector>
++
++using namespace Aidge;
++
++TEST_CASE("[cpu/operator] ReduceMin(backward)", "[ReduceMin][CPU][Backward]")
++{
++    const auto run = [](const std::shared_ptr<Tensor> &input,
++                        const std::vector<std::int32_t> &axes,
++                        bool keepDims,
++                        const std::shared_ptr<Tensor> &gradOutput,
++                        bool noopWithEmptyAxes = false) {
++        const auto op = std::static_pointer_cast<OperatorTensor>(
++            ReduceMin(axes, keepDims, noopWithEmptyAxes)->getOperator());
++        op->associateInput(0, input);
++        op->setDataType(input->dtype());
++        op->setBackend("cpu");
++        op->forwardDims();
++        op->forward();
++        gradOutput->resize(op->getOutput(0)->dims());
++        op->getOutput(0)->setGrad(gradOutput);
++        op->backward();
++    };
++
++    const auto input = std::make_shared<Tensor>(
++        Array2D<float, 2, 3>{{{-1, -9, -2}, {-5, -4, -5}}});
++
++    for (const bool keepDims : {true, false}) {
++        SECTION(keepDims ? "Last axis, dims kept" : "Last axis")
++        {
++            // Two elements of the second row are equal: they share the gradient
++            run(input,
++                {-1},
++                keepDims,
++                std::make_shared<Tensor>(Array1D<float, 2>{{6.0f, -3.0f}}));
++            const Tensor expected(Array2D<float, 2, 3>{
++                {{0.0f, 6.0f, 0.0f}, {-1.5f, 0.0f, -1.5f}}});
++            REQUIRE(approxEq<float>(*input->grad(), expected));
++        }
++
++        SECTION(keepDims ? "First axis, dims kept" : "First axis")
++        {
++            run(input,
++                {0},
++                keepDims,
++                std::make_shared<Tensor>(
++                    Array1D<float, 3>{{1.0f, 2.0f, 3.0f}}));
++            const Tensor expected(
++                Array2D<float, 2, 3>{{{0.0f, 2.0f, 0.0f}, {1.0f, 0.0f, 3.0f}}});
++            REQUIRE(approxEq<float>(*input->grad(), expected));
++        }
++
++        SECTION(keepDims ? "All axes, dims kept" : "All axes")
++        {
++            run(input,
++                {0, 1},
++                keepDims,
++                std::make_shared<Tensor>(Array1D<float, 1>{{12.0f}}));
++            const Tensor expected(Array2D<float, 2, 3>{
++                {{0.0f, 12.0f, 0.0f}, {0.0f, 0.0f, 0.0f}}});
++            REQUIRE(approxEq<float>(*input->grad(), expected));
++        }
++    }
++
++    SECTION("No axes: all of them are reduced")
++    {
++        run(input,
++            {},
++            true,
++            std::make_shared<Tensor>(Array1D<float, 1>{{12.0f}}));
++        const Tensor expected(
++            Array2D<float, 2, 3>{{{0.0f, 12.0f, 0.0f}, {0.0f, 0.0f, 0.0f}}});
++        REQUIRE(approxEq<float>(*input->grad(), expected));
++    }
++
++    SECTION("No axes with noop_with_empty_axes: nothing is reduced")
++    {
++        const Tensor expected(
++            Array2D<float, 2, 3>{{{1.0f, 2.0f, 3.0f}, {4.0f, 5.0f, 6.0f}}});
++        run(input, {}, true, std::make_shared<Tensor>(expected.clone()), true);
++        REQUIRE(approxEq<float>(*input->grad(), expected));
++    }
++
++    SECTION("Float64")
++    {
++        const auto input64 = std::make_shared<Tensor>(
++            Array1D<double, 4>{{-1.0, -3.0, -3.0, -2.0}});
++        run(input64,
++            {0},
++            true,
++            std::make_shared<Tensor>(Array1D<double, 1>{{1.0}}));
++        const Tensor expected(Array1D<double, 4>{{0.0, 0.5, 0.5, 0.0}});
++        REQUIRE(approxEq<double>(*input64->grad(), expected));
++    }
++}
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_ReduceSumImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_ReduceSumImpl.cpp
+index 6eaf530294336263179fe04ce49b7f9b05fab94e..66e68409807e4592c26c37c0f3e10153cc9b5296 100644
+--- a/aidge/aidge_backend_cpu/unit_tests/operator/Test_ReduceSumImpl.cpp
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_ReduceSumImpl.cpp
+@@ -302,4 +302,58 @@ TEST_CASE("[cpu/operator] ReduceSum(forward)", "[ReduceSum][CPU]")
+             REQUIRE(tensorsAreEqual(*(op->getOutput(0)), *myInput));
+         }
+     }
+-}
+\ No newline at end of file
++}
++
++TEST_CASE("[cpu/operator] ReduceSum(backward)", "[ReduceSum][CPU][Backward]")
++{
++    const auto input =
++        std::make_shared<Tensor>(Array2D<float, 2, 3>{{{1, 2, 3}, {4, 5, 6}}});
++
++    const auto run = [&](const std::vector<std::int32_t> &axes,
++                         bool keepDims,
++                         const std::shared_ptr<Tensor> &gradOutput) {
++        const auto op = std::static_pointer_cast<OperatorTensor>(
++            ReduceSum(axes, keepDims)->getOperator());
++        op->associateInput(0, input);
++        op->setDataType(DataType::Float32);
++        op->setBackend("cpu");
++        op->forwardDims();
++        op->forward();
++        gradOutput->resize(op->getOutput(0)->dims());
++        op->getOutput(0)->setGrad(gradOutput);
++        op->backward();
++    };
++
++    for (const bool keepDims : {true, false}) {
++        SECTION(keepDims ? "Last axis, dims kept" : "Last axis")
++        {
++            run({-1},
++                keepDims,
++                std::make_shared<Tensor>(Array1D<float, 2>{{6.0f, -3.0f}}));
++            const Tensor expected(Array2D<float, 2, 3>{
++                {{6.0f, 6.0f, 6.0f}, {-3.0f, -3.0f, -3.0f}}});
++            REQUIRE(approxEq<float>(*input->grad(), expected));
++        }
++
++        SECTION(keepDims ? "First axis, dims kept" : "First axis")
++        {
++            run({0},
++                keepDims,
++                std::make_shared<Tensor>(
++                    Array1D<float, 3>{{1.0f, 2.0f, 3.0f}}));
++            const Tensor expected(
++                Array2D<float, 2, 3>{{{1.0f, 2.0f, 3.0f}, {1.0f, 2.0f, 3.0f}}});
++            REQUIRE(approxEq<float>(*input->grad(), expected));
++        }
++
++        SECTION(keepDims ? "All axes, dims kept" : "All axes")
++        {
++            run({0, 1},
++                keepDims,
++                std::make_shared<Tensor>(Array1D<float, 1>{{12.0f}}));
++            const Tensor expected(Array2D<float, 2, 3>{
++                {{12.0f, 12.0f, 12.0f}, {12.0f, 12.0f, 12.0f}}});
++            REQUIRE(approxEq<float>(*input->grad(), expected));
++        }
++    }
++}
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_SumImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_SumImpl.cpp
+index d4da463f2ba050e29bca9eda5a22c6a62133b918..c54352566163d6a1232b7a33737cebc63dec0e32 100644
+--- a/aidge/aidge_backend_cpu/unit_tests/operator/Test_SumImpl.cpp
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_SumImpl.cpp
+@@ -183,3 +183,81 @@ TEST_CASE("[cpu/operator] Sum(forward)", "[Sum][CPU]")
+         REQUIRE(tensorsAreEqual(*op->getOutput(0), *expectedOutput));
+     }
+ }
++
++TEST_CASE("[cpu/operator] Sum(backward)", "[Sum][CPU][Backward]")
++{
++    const auto gradOutput = std::make_shared<Tensor>(
++        Array2D<float, 2, 3>{{{1.0f, 2.0f, 3.0f}, {-4.0f, 5.0f, 6.0f}}});
++
++    const auto run = [&](const std::vector<std::shared_ptr<Tensor>> &inputs) {
++        const auto op = std::static_pointer_cast<OperatorTensor>(
++            Sum(inputs.size())->getOperator());
++        for (std::size_t i = 0; i < inputs.size(); ++i) {
++            op->associateInput(i, inputs[i]);
++        }
++        op->setDataType(DataType::Float32);
++        op->setBackend("cpu");
++        op->forwardDims();
++        op->forward();
++        op->getOutput(0)->setGrad(gradOutput);
++        op->backward();
++    };
++    const auto full = [] {
++        return std::make_shared<Tensor>(
++            Array2D<float, 2, 3>{{{1, 2, 3}, {4, 5, 6}}});
++    };
++
++    SECTION("Same dimensions")
++    {
++        const std::vector<std::shared_ptr<Tensor>> inputs{
++            full(), full(), full()};
++        run(inputs);
++        for (const auto &input : inputs) {
++            REQUIRE(approxEq<float>(*input->grad(), *gradOutput));
++        }
++    }
++
++    SECTION("Same Tensor used twice")
++    {
++        const auto input = full();
++        run({input, full(), input});
++        const Tensor expected(
++            Array2D<float, 2, 3>{{{2.0f, 4.0f, 6.0f}, {-8.0f, 10.0f, 12.0f}}});
++        REQUIRE(approxEq<float>(*input->grad(), expected));
++    }
++
++    SECTION("Broadcasting")
++    {
++        const auto row = std::make_shared<Tensor>(Array1D<float, 3>{{1, 2, 3}});
++        const auto column = std::make_shared<Tensor>(Array1D<float, 2>{{1, 2}});
++        column->resize({2, 1});
++        const auto scalar = std::make_shared<Tensor>(1.0f);
++        const auto input = full();
++        run({row, column, input, scalar});
++
++        const Tensor expectedRow(Array1D<float, 3>{{-3.0f, 7.0f, 9.0f}});
++        Tensor expectedColumn(Array1D<float, 2>{{6.0f, 7.0f}});
++        expectedColumn.resize({2, 1});
++        REQUIRE(approxEq<float>(*row->grad(), expectedRow));
++        REQUIRE(approxEq<float>(*column->grad(), expectedColumn));
++        REQUIRE(approxEq<float>(*input->grad(), *gradOutput));
++        REQUIRE(scalar->grad()->dims() == scalar->dims());
++        REQUIRE(scalar->grad()->get<float>(0) == 13.0f);
++    }
++
++    SECTION("Inputs with another data type than the output")
++    {
++        const auto input = std::make_shared<Tensor>(
++            Array2D<double, 2, 3>{{{1, 2, 3}, {4, 5, 6}}});
++        const auto row =
++            std::make_shared<Tensor>(Array1D<double, 3>{{1, 2, 3}});
++        run({input, row});
++
++        const Tensor expected(
++            Array2D<double, 2, 3>{{{1.0, 2.0, 3.0}, {-4.0, 5.0, 6.0}}});
++        const Tensor expectedRow(Array1D<double, 3>{{-3.0, 7.0, 9.0}});
++        REQUIRE(input->grad()->dtype() == DataType::Float64);
++        REQUIRE(approxEq<double>(*input->grad(), expected));
++        REQUIRE(approxEq<double>(*row->grad(), expectedRow));
++    }
++}
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_TriluImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_TriluImpl.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..abad7d2bbe213565acc7f216c5938e211f2a80f2
+--- /dev/null
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_TriluImpl.cpp
+@@ -0,0 +1,70 @@
++/********************************************************************************
++ * Copyright (c) 2026 CEA-List
++ *
++ * This program and the accompanying materials are made available under the
++ * terms of the Eclipse Public License 2.0 which is available at
++ * http://www.eclipse.org/legal/epl-2.0.
++ *
++ * SPDX-License-Identifier: EPL-2.0
++ *
++ ********************************************************************************/
++
++#include "aidge/backend/cpu/operator/TriluImpl.hpp"
++#include "aidge/data/Tensor.hpp"
++#include "aidge/operator/OperatorTensor.hpp"
++#include "aidge/operator/Trilu.hpp"
++#include "aidge/utils/ArrayHelpers.hpp"
++#include "aidge/utils/TensorUtils.hpp"
++
++#include <catch2/catch_test_macros.hpp>
++
++#include <cstdint>
++#include <memory>
++
++using namespace Aidge;
++
++TEST_CASE("[cpu/operator] Trilu(backward)", "[Trilu][CPU][Backward]")
++{
++    // Two matrices of 2 rows and 3 columns
++    const auto input = std::make_shared<Tensor>(Array3D<float, 2, 2, 3>{
++        {{{1, 2, 3}, {4, 5, 6}}, {{7, 8, 9}, {10, 11, 12}}}});
++    const auto gradOutput = std::make_shared<Tensor>(Array3D<float, 2, 2, 3>{
++        {{{-1, 2, -3}, {4, -5, 6}}, {{-7, 8, -9}, {10, -11, 12}}}});
++
++    const auto run = [&](bool upper, std::int64_t k) {
++        const auto op =
++            std::static_pointer_cast<Trilu_Op>(Trilu(upper)->getOperator());
++        op->k() = k;
++        op->associateInput(0, input);
++        op->setDataType(DataType::Float32);
++        op->setBackend("cpu");
++        op->forwardDims();
++        op->forward();
++        op->getOutput(0)->setGrad(gradOutput);
++        op->backward();
++    };
++
++    SECTION("Upper part")
++    {
++        run(true, 0);
++        const Tensor expected(Array3D<float, 2, 2, 3>{
++            {{{-1, 2, -3}, {0, -5, 6}}, {{-7, 8, -9}, {0, -11, 12}}}});
++        REQUIRE(approxEq<float>(*input->grad(), expected));
++    }
++
++    SECTION("Upper part, above the main diagonal")
++    {
++        run(true, 1);
++        const Tensor expected(Array3D<float, 2, 2, 3>{
++            {{{0, 2, -3}, {0, 0, 6}}, {{0, 8, -9}, {0, 0, 12}}}});
++        REQUIRE(approxEq<float>(*input->grad(), expected));
++    }
++
++    SECTION("Lower part")
++    {
++        run(false, 0);
++        const Tensor expected(Array3D<float, 2, 2, 3>{
++            {{{-1, 0, 0}, {4, -5, 0}}, {{-7, 0, 0}, {10, -11, 0}}}});
++        REQUIRE(approxEq<float>(*input->grad(), expected));
++    }
++}
+diff --git a/aidge/aidge_learning/include/aidge/learning/optimizer/Adam.hpp b/aidge/aidge_learning/include/aidge/learning/optimizer/Adam.hpp
+index 1138ec1eff6dc24a1233b3dea2ad707f5c03e4f4..4758bc432ddd5b76aee56737160d3e83c1c20222 100644
+--- a/aidge/aidge_learning/include/aidge/learning/optimizer/Adam.hpp
++++ b/aidge/aidge_learning/include/aidge/learning/optimizer/Adam.hpp
+@@ -140,6 +140,7 @@ class Adam : public Optimizer {
+         mEpsilonHat->toBackend(backend, device);
+ 
+         mUpdateOp->setBackend(backend, device);
++        mUpdateOp->setDataType(dataType);
+ 
+         // update loop
+ 
+diff --git a/aidge/aidge_learning/include/aidge/learning/optimizer/SGD.hpp b/aidge/aidge_learning/include/aidge/learning/optimizer/SGD.hpp
+index 3935b5bd2838c160fb41eba0bfea0dba8c9389c0..7f89a8e78a5e1ba811a05fbabeeb76b622ced904 100644
+--- a/aidge/aidge_learning/include/aidge/learning/optimizer/SGD.hpp
++++ b/aidge/aidge_learning/include/aidge/learning/optimizer/SGD.hpp
+@@ -115,6 +115,7 @@ class SGD : public Optimizer {
+         mLR->toBackend(backend, device);
+ 
+         mUpdateOp->setBackend(backend, device);
++        mUpdateOp->setDataType(dataType);
+ 
+         // update loop
+ 
+diff --git a/aidge/aidge_learning/unit_tests/optimizer/Test_Adam.cpp b/aidge/aidge_learning/unit_tests/optimizer/Test_Adam.cpp
+index ae2f3168e07be4bab55fceb0c516ff44b237ecd3..4bf8d828473a4f6ff3c87a960e80bcb40d7e08d8 100644
+--- a/aidge/aidge_learning/unit_tests/optimizer/Test_Adam.cpp
++++ b/aidge/aidge_learning/unit_tests/optimizer/Test_Adam.cpp
+@@ -23,8 +23,11 @@
+ #include "aidge/operator/Producer.hpp"
+ #include "aidge/utils/TensorUtils.hpp"
+ 
++#include <catch2/catch_template_test_macros.hpp>
+ #include <catch2/catch_test_macros.hpp>
++#include <catch2/matchers/catch_matchers_floating_point.hpp>
+ 
++#include <array>
+ #include <cmath>   // std::sqrt, std::pow
+ #include <cstddef> // std::size_t
+ #include <memory>
+@@ -421,4 +424,49 @@ TEST_CASE("[learning/Adam] update", "[Optimizer][Adam]")
+     }
+ #endif
+ }
++
++TEMPLATE_TEST_CASE("[learning/Adam] data types",
++                   "[Optimizer][Adam]",
++                   float,
++                   double)
++{
++    constexpr float lr = 0.1f;
++    constexpr float beta1 = 0.9f;
++    constexpr float beta2 = 0.99f;
++    constexpr float epsilon = 1.0e-3f;
++
++    std::array<TestType, 3> expected{1.0, -2.0, 3.0};
++    const std::array<TestType, 3> grad{0.5, 0.25, -1.0};
++    std::array<TestType, 3> momentum1{};
++    std::array<TestType, 3> momentum2{};
++
++    const auto param = std::make_shared<Tensor>(
++        Array1D<TestType, 3>{{expected[0], expected[1], expected[2]}});
++    const auto producer = Producer(param);
++    Adam opt(beta1, beta2, epsilon);
++    opt.setParameters({producer});
++    opt.setLearningRateScheduler(learning::ConstantLR(lr));
++
++    for (int step = 1; step < 5; ++step) {
++        for (std::size_t i = 0; i < expected.size(); ++i) {
++            momentum1[i] = beta1 * momentum1[i] + (1.0f - beta1) * grad[i];
++            momentum2[i] =
++                beta2 * momentum2[i] + (1.0f - beta2) * grad[i] * grad[i];
++            const double m = momentum1[i] / (1.0 - std::pow(beta1, step));
++            const double v = momentum2[i] / (1.0 - std::pow(beta2, step));
++            expected[i] -=
++                static_cast<TestType>(lr * m / (std::sqrt(v) + epsilon));
++        }
++
++        param->setGrad(std::make_shared<Tensor>(
++            Array1D<TestType, 3>{{grad[0], grad[1], grad[2]}}));
++        opt.update();
++
++        REQUIRE(param->dtype() == NativeType_v<TestType>);
++        for (std::size_t i = 0; i < expected.size(); ++i) {
++            REQUIRE_THAT(param->template get<TestType>(i),
++                         Catch::Matchers::WithinAbs(expected[i], 1e-5));
++        }
++    }
++}
+ } // namespace Aidge
+diff --git a/aidge/aidge_learning/unit_tests/optimizer/Test_SGD.cpp b/aidge/aidge_learning/unit_tests/optimizer/Test_SGD.cpp
+index 400219ee6cfb7f5fbe0b220721088a7d7e7f1ba8..2574664d83b5ed243c2b7d6f79ac18cf98082223 100644
+--- a/aidge/aidge_learning/unit_tests/optimizer/Test_SGD.cpp
++++ b/aidge/aidge_learning/unit_tests/optimizer/Test_SGD.cpp
+@@ -21,10 +21,13 @@
+ #include "aidge/operator/Producer.hpp"
+ #include "aidge/utils/TensorUtils.hpp"
+ 
++#include <catch2/catch_template_test_macros.hpp>
+ #include <catch2/catch_test_macros.hpp>
++#include <catch2/matchers/catch_matchers_floating_point.hpp>
+ 
+ #include <fmt/core.h>
+ 
++#include <array>
+ #include <cstddef> // std::size_t
+ #include <memory>
+ #include <random> // std::random_device, std::mt19937, std::uniform_int_distribution
+@@ -441,4 +444,44 @@ TEST_CASE("[learning/SGD] update", "[Optimizer][SGD]")
+     }
+ #endif
+ }
++
++TEMPLATE_TEST_CASE("[learning/SGD] data types",
++                   "[Optimizer][SGD]",
++                   float,
++                   double)
++{
++    constexpr float lr = 0.1f;
++    constexpr float momentum = 0.9f;
++    constexpr float dampening = 0.3f;
++
++    std::array<TestType, 3> expected{1.0, -2.0, 3.0};
++    const std::array<TestType, 3> grad{0.5, 0.25, -1.0};
++    std::array<TestType, 3> inertia{};
++
++    const auto param = std::make_shared<Tensor>(
++        Array1D<TestType, 3>{{expected[0], expected[1], expected[2]}});
++    const auto producer = Producer(param);
++    SGD opt(momentum, dampening);
++    opt.setParameters({producer});
++    opt.setLearningRateScheduler(learning::ConstantLR(lr));
++
++    for (std::size_t step = 0; step < 4; ++step) {
++        for (std::size_t i = 0; i < expected.size(); ++i) {
++            inertia[i] = (step == 0) ? grad[i]
++                                     : momentum * inertia[i] +
++                                           (1.0f - dampening) * grad[i];
++            expected[i] -= lr * inertia[i];
++        }
++
++        param->setGrad(std::make_shared<Tensor>(
++            Array1D<TestType, 3>{{grad[0], grad[1], grad[2]}}));
++        opt.update();
++
++        REQUIRE(param->dtype() == NativeType_v<TestType>);
++        for (std::size_t i = 0; i < expected.size(); ++i) {
++            REQUIRE_THAT(param->template get<TestType>(i),
++                         Catch::Matchers::WithinAbs(expected[i], 1e-5));
++        }
++    }
++}
+ } // namespace Aidge
