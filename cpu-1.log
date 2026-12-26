@@ -1,0 +1,23 @@
+..................................................xx.................... [ 14%]
+.....................................xsss............................... [ 29%]
+..........................x.s...............xxxx..s..................... [ 44%]
+.....s.................................................................. [ 59%]
+ss........s....................................sss...................... [ 74%]
+...............xx.................................s..................... [ 89%]
+...................x................................                     [100%]
+460 passed, 13 skipped, 11 xfailed in 119.98s (0:01:59)
+OR[0m] - Undefined mandatory input#0 for node [[1m[3mTopK_0[0m - ([1m[3mTopK[0m)]
+[[94mNOTICE[0m] - Applying recipe: RemoveIdentity
+[[94mNOTICE[0m] - RemoveIdentity applied in 0.000010 seconds
+[[31mERROR[0m] - Undefined mandatory input#0 for node [[1m[3mTopK_0[0m - ([1m[3mTopK[0m)]
+[[94mNOTICE[0m] - Applying recipe: FuseDuplicateProducers
+[[94mNOTICE[0m] - FuseDuplicateProducers applied in 0.000008 seconds
+[[31mERROR[0m] - Undefined mandatory input#0 for node [[1m[3mTopK_0[0m - ([1m[3mTopK[0m)]
+[[31mERROR[0m] - Undefined mandatory input#0 for node [[1m[3mTopK_0[0m - ([1m[3mTopK[0m)]
+[[31mERROR[0m] - Assertion failed: positiveAxis >= 0 && positiveAxis <
+[[31mERROR[0m]   static_cast<std::int32_t>(dims.size()) in /home/runner/work/essai-test/essai-test/aidge/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/SDLayerNormImpl_kernels.hpp:119
+[[31mERROR[0m] - Assertion failed: scale > 0.0F in /home/runner/work/essai-test/essai-test/aidge/aidge/aidge_backend_cpu/include/aidge/backend/cpu/operator/SDLayerNormImpl_kernels.hpp:127
+[[94mNOTICE[0m] - OneHot_Op: ignoring depth attribute because input#1 takes precedence
+[[94mNOTICE[0m] - OneHot_Op: ignoring values attribute because input#2 takes precedence
+[[94mNOTICE[0m] - OneHot_Op: ignoring depth attribute because input#1 takes precedence
+[[33mWARNING[0m] - OneHot_Op: unable to forwardDims() because output dims are data dependent on input#1

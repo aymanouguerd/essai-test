@@ -1,0 +1,18 @@
+autres : 6 réussis, 0 en échec, 0 xfail (dev sur le PC : 6), 7 s cumulées
+core : 533 réussis, 0 en échec, 0 xfail (dev sur le PC : 516), 44 s cumulées
+cpp : All tests passed (38037 assertions in 211 test cases);All tests passed (3602 assertions in 160 test cases)
+cpu : 1802 réussis, 0 en échec, 64 xfail (dev sur le PC : 1760), 482 s cumulées
+exp : 293 réussis, 0 en échec, 0 xfail (dev sur le PC : 293), 1454 s cumulées
+geants : 10 réussis, 0 en échec, 3 xfail (dev sur le PC : ?), 1654 s cumulées
+lourd : 3 réussis, 0 en échec, 0 xfail (dev sur le PC : 3), 172 s cumulées
+onnx : 2633 réussis, 0 en échec, 459 xfail (dev sur le PC : 2633), 540 s cumulées
+ops : 1186 réussis, 0 en échec, 159 xfail (dev sur le PC : 1183), 12331 s cumulées
+quant : 26 réussis, 0 en échec, 0 xfail (dev sur le PC : 22+5_échecs), 75 s cumulées
+zoo : 1 réussis, 0 en échec, 0 xfail (dev sur le PC : 1), 48 s cumulées
+zooreste : 20 réussis, 0 en échec, 0 xfail (dev sur le PC : 20), 46 s cumulées
+BON : seul échec possible, test_div-13 (connu)
+titre=2059da794d
+base=f8240edf02051b29372d6b1337a38bbc099547e2
+arbre=5eb93356ee7686b702fa1b63d3d54dee229f6365
+suites=tout
+passage 51987131467
