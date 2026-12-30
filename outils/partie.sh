@@ -9,6 +9,8 @@ une(){ i=$1; a=$SECONDS
     cpu)    m=backend_cpu; A=(.) ;;
     onnx)   m=onnx; A=(. --ignore=test_model_zoo.py) ;;
     quant)  m=quantization; A=(.) ;;
+    # like the official CI: a test expected to fail must not pass
+    interop) m=interop_torch; A=(. -m 'not integration' -o xfail_strict=true) ;;
     ops)    m=export_cpp; A=(test_operators.py -k 'not Broadcasted_n_dims.5 and not large_inputs and not N.128') ;;
     lourd)  m=export_cpp; A=(test_operators.py -k N.128) ;;
     geants) m=export_cpp; A=(test_operators.py -k 'Broadcasted_n_dims.5 or large_inputs') ;;

@@ -45,13 +45,15 @@ jobs:
         run: |
           mkdir -p journaux; exec > >(tee -a journaux/compile.log) 2>&1
           B=$PWD/build; mkdir roues; export LD_LIBRARY_PATH=$B/aidge_core:$LD_LIBRARY_PATH
-          for m in core backend_cpu quantization; do
+          I=; grep -q '^suites=.*interop' cible.txt && I=learning
+          for m in core backend_cpu quantization $I; do
             a=$SECONDS
             pip wheel -q --no-build-isolation --no-deps -w roues "aidge/aidge/aidge_$m" -C build-dir="$B/aidge_$m"
             pip install -q --no-deps roues/aidge_$m-*.whl
             echo "$m : $((SECONDS-a)) s"
           done
           bash outils/installe.sh pip wheel -q --no-deps -w roues aidge/aidge/aidge_{onnx,export_cpp,benchmark,model_explorer}
+          [ -z "$I" ] || bash outils/installe.sh pip wheel -q --no-build-isolation --no-deps -w roues aidge/aidge/aidge_interop_torch
           ls -la roues; ccache -s
       - uses: actions/upload-artifact@v7
         with: { name: roues, path: roues, retention-days: 1 }
@@ -92,6 +94,7 @@ jobs:
           bash outils/installe.sh apt update -qq
           bash outils/installe.sh apt install -y -qq ccache ninja-build
           bash outils/installe.sh pip install -q --extra-index-url https://download.pytorch.org/whl/cpu -r outils/paquets.txt cmake
+          [ ${{ matrix.suite }} != interop ] || bash outils/installe.sh pip install -q --extra-index-url https://download.pytorch.org/whl/cpu 'torch>=2.5.1,<2.9' onnxsim
           bash outils/installe.sh pip install -q --no-deps roues/*.whl
           ccache -M ${{ matrix.suite == 'cpp' && '2G' || '400M' }}
       - name: swap for the heavy tests
