@@ -94,7 +94,7 @@ jobs:
           bash outils/installe.sh apt update -qq
           bash outils/installe.sh apt install -y -qq ccache ninja-build
           bash outils/installe.sh pip install -q --extra-index-url https://download.pytorch.org/whl/cpu -r outils/paquets.txt cmake
-          [ ${{ matrix.suite }} != interop ] || bash outils/installe.sh pip install -q --extra-index-url https://download.pytorch.org/whl/cpu 'torch>=2.5.1,<2.9' onnxsim
+          [ ${{ matrix.suite }} != interop ] || bash outils/installe.sh pip install -q --extra-index-url https://download.pytorch.org/whl/cpu 'torch>=2.5.1,<2.9' onnxsim fastapi uvicorn websockets pandas scipy
           bash outils/installe.sh pip install -q --no-deps roues/*.whl
           ccache -M ${{ matrix.suite == 'cpp' && '2G' || '400M' }}
       - name: swap for the heavy tests
