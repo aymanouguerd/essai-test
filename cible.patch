@@ -1,0 +1,529 @@
+diff --git a/aidge/aidge_backend_cpu/src/operator/ConvDepthWiseImpl.cpp b/aidge/aidge_backend_cpu/src/operator/ConvDepthWiseImpl.cpp
+index e90a63049951326995ecc1a4ae1f5d94df104401..cb262d3df3aca69297b0a974950388a73f70802a 100644
+--- a/aidge/aidge_backend_cpu/src/operator/ConvDepthWiseImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/ConvDepthWiseImpl.cpp
+@@ -33,6 +33,11 @@ template <> void Aidge::ConvDepthWiseImpl1D_cpu::forward()
+ 
+     AIDGE_ASSERT((op_.getInput(0)->nbDims() == 3),
+                  "support for 4-dimensions tensors only");
++    // An empty input does not give the dimensions of the output
++    AIDGE_ASSERT(op_.getInput(0)->size() == 0 ||
++                     op_.getOutput(0)->nbDims() == 3,
++                 "the dimensions of the output are unknown (is an input "
++                 "missing?)");
+ 
+     // Find the correct kernel type
+     const auto impl = Registrar<ConvDepthWiseImpl1D_cpu>::create(
+@@ -57,10 +62,10 @@ template <> void Aidge::ConvDepthWiseImpl1D_cpu::forward()
+                  op_.dilationDims(),
+                  op_.kernelDims(),                    // Conv attributes
+                  op_.getInput(0)->template dims<3>(), // input dimensions
+-                 input0.impl()->rawPtr(),             // input
+-                 input1.impl()->rawPtr(),             // weight
+-                 (op_.getInput(2)) ? input2.impl()->rawPtr() : nullptr, // bias
+-                 getCPUPtr(mOp.getRawOutput(0)) // output
++                 getCPUPtr(input0),                   // input
++                 getCPUPtr(input1),                   // weight
++                 (op_.getInput(2)) ? getCPUPtr(input2) : nullptr, // bias
++                 getCPUPtr(mOp.getRawOutput(0))                   // output
+     );
+ }
+ 
+@@ -82,6 +87,11 @@ template <> void Aidge::ConvDepthWiseImpl2D_cpu::forward()
+ 
+     AIDGE_ASSERT((op_.getInput(0)->nbDims() == 4),
+                  "support for 4-dimensions tensors only");
++    // An empty input does not give the dimensions of the output
++    AIDGE_ASSERT(op_.getInput(0)->size() == 0 ||
++                     op_.getOutput(0)->nbDims() == 4,
++                 "the dimensions of the output are unknown (is an input "
++                 "missing?)");
+ 
+     // Find the correct kernel type
+     const auto impl = Registrar<ConvDepthWiseImpl2D_cpu>::create(
+@@ -106,9 +116,9 @@ template <> void Aidge::ConvDepthWiseImpl2D_cpu::forward()
+                  op_.dilationDims(),
+                  op_.kernelDims(),
+                  op_.getInput(0)->template dims<4>(),
+-                 input0.impl()->rawPtr(),
+-                 input1.impl()->rawPtr(),
+-                 op_.getInput(2) ? input2.impl()->rawPtr() : nullptr,
++                 getCPUPtr(input0),
++                 getCPUPtr(input1),
++                 op_.getInput(2) ? getCPUPtr(input2) : nullptr,
+                  getCPUPtr(op_.getRawOutput(0)));
+ }
+ 
+diff --git a/aidge/aidge_backend_cpu/src/operator/ConvImpl.cpp b/aidge/aidge_backend_cpu/src/operator/ConvImpl.cpp
+index 8cfc56b0d5d195c89c5cf05c21a2656360f71073..5b72756db4447d7b084273b86bd8617ed0dffcb0 100644
+--- a/aidge/aidge_backend_cpu/src/operator/ConvImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/ConvImpl.cpp
+@@ -67,9 +67,9 @@ template <> void ConvImpl1D_cpu::forward()
+         op_.getInput(0)->template dims<3>(), // input dimensions
+         op_.getOutput(0)->template dims<3>(),
+         dynamic_cast<const Conv_Op<1> &>(mOp).outChannels(), // outChannels
+-        input0.impl()->rawPtr(),                             // input
+-        input1.impl()->rawPtr(),                             // weight
+-        op_.getInput(2) ? input2.impl()->rawPtr() : nullptr, // bias
++        getCPUPtr(input0),                                   // input
++        getCPUPtr(input1),                                   // weight
++        op_.getInput(2) ? getCPUPtr(input2) : nullptr,       // bias
+         getCPUPtr(mOp.getRawOutput(0))                       // output
+     );
+ }
+@@ -110,9 +110,9 @@ template <> void ConvImpl1D_cpu::backward()
+                   getCPUPtr(op.getInput(0)),
+                   getCPUPtr(op.getInput(1)),
+                   getCPUPtr(outputGrad),
+-                  inputDataGrad.impl()->rawPtr(),
+-                  inputWeightGrad.impl()->rawPtr(),
+-                  op.getInput(2) ? inputBiasGrad.impl()->rawPtr() : nullptr);
++                  getCPUPtr(inputDataGrad),
++                  getCPUPtr(inputWeightGrad),
++                  op.getInput(2) ? getCPUPtr(inputBiasGrad) : nullptr);
+ }
+ 
+ template <>
+@@ -153,11 +153,11 @@ template <> void ConvImpl2D_cpu::forward()
+         op_.kernelDims(),
+         op_.getInput(0)->template dims<4>(), // input dimensions
+         op_.getOutput(0)->template dims<4>(),
+-        dynamic_cast<const Conv_Op<2> &>(mOp).outChannels(),  // outChannels
+-        input0->impl()->rawPtr(),                             // input
+-        input1->impl()->rawPtr(),                             // weight
+-        op_.getInput(2) ? input2->impl()->rawPtr() : nullptr, // bias
+-        getCPUPtr(mOp.getRawOutput(0))                        // output
++        dynamic_cast<const Conv_Op<2> &>(mOp).outChannels(), // outChannels
++        getCPUPtr(input0),                                   // input
++        getCPUPtr(input1),                                   // weight
++        op_.getInput(2) ? getCPUPtr(input2) : nullptr,       // bias
++        getCPUPtr(mOp.getRawOutput(0))                       // output
+     );
+ }
+ 
+@@ -197,9 +197,9 @@ template <> void ConvImpl2D_cpu::backward()
+                   getCPUPtr(op.getInput(0)),
+                   getCPUPtr(op.getInput(1)),
+                   getCPUPtr(outputGrad),
+-                  inputDataGrad.impl()->rawPtr(),
+-                  inputWeightGrad.impl()->rawPtr(),
+-                  op.getInput(2) ? inputBiasGrad.impl()->rawPtr() : nullptr);
++                  getCPUPtr(inputDataGrad),
++                  getCPUPtr(inputWeightGrad),
++                  op.getInput(2) ? getCPUPtr(inputBiasGrad) : nullptr);
+ }
+ 
+ template <>
+@@ -244,9 +244,9 @@ template <> void Aidge::ConvImpl3D_cpu::forward()
+         op_.getInput(0)->template dims<5>(),                 // input dimensions
+         op_.getOutput(0)->template dims<5>(),                // input dimensions
+         dynamic_cast<const Conv_Op<3> &>(mOp).outChannels(), // outChannels
+-        input0.impl()->rawPtr(),                             // input
+-        input1.impl()->rawPtr(),                             // weight
+-        op_.getInput(2) ? input2.impl()->rawPtr() : nullptr, // bias
++        getCPUPtr(input0),                                   // input
++        getCPUPtr(input1),                                   // weight
++        op_.getInput(2) ? getCPUPtr(input2) : nullptr,       // bias
+         getCPUPtr(mOp.getRawOutput(0))                       // output
+     );
+ }
+@@ -287,9 +287,9 @@ template <> void ConvImpl3D_cpu::backward()
+                   getCPUPtr(op.getInput(0)),
+                   getCPUPtr(op.getInput(1)),
+                   getCPUPtr(outputGrad),
+-                  inputDataGrad.impl()->rawPtr(),
+-                  inputWeightGrad.impl()->rawPtr(),
+-                  op.getInput(2) ? inputBiasGrad.impl()->rawPtr() : nullptr);
++                  getCPUPtr(inputDataGrad),
++                  getCPUPtr(inputWeightGrad),
++                  op.getInput(2) ? getCPUPtr(inputBiasGrad) : nullptr);
+ }
+ 
+ } // namespace Aidge
+diff --git a/aidge/aidge_backend_cpu/src/operator/ConvTransposeImpl.cpp b/aidge/aidge_backend_cpu/src/operator/ConvTransposeImpl.cpp
+index c589b0582b4fdef6fd2cb3e0d22d222523ea8d21..ae854cd75493efa4c3628b9ad69c1a51611c96f8 100644
+--- a/aidge/aidge_backend_cpu/src/operator/ConvTransposeImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/ConvTransposeImpl.cpp
+@@ -43,10 +43,10 @@ template <> void Aidge::ConvTransposeImpl1D_cpu::forward()
+                  op.kernelDims(),
+                  op.getInput(0)->template dims<3>(),
+                  op.getOutput(0)->template dims<3>(),
+-                 inputData.impl()->hostPtr(),
+-                 inputWeight.impl()->hostPtr(),
+-                 op.getInput(2) ? inputBias.impl()->hostPtr() : nullptr,
+-                 op.getOutput(0)->impl()->rawPtr());
++                 getCPUPtr(inputData),
++                 getCPUPtr(inputWeight),
++                 op.getInput(2) ? getCPUPtr(inputBias) : nullptr,
++                 getCPUPtr(op.getOutput(0)));
+ }
+ 
+ template <> void Aidge::ConvTransposeImpl1D_cpu::backward()
+@@ -83,9 +83,9 @@ template <> void Aidge::ConvTransposeImpl1D_cpu::backward()
+                   getCPUPtr(op.getInput(0)),
+                   getCPUPtr(op.getInput(1)),
+                   getCPUPtr(outputGrad),
+-                  inputDataGrad.impl()->rawPtr(),
+-                  inputWeightGrad.impl()->rawPtr(),
+-                  op.getInput(2) ? inputBiasGrad.impl()->rawPtr() : nullptr);
++                  getCPUPtr(inputDataGrad),
++                  getCPUPtr(inputWeightGrad),
++                  op.getInput(2) ? getCPUPtr(inputBiasGrad) : nullptr);
+ }
+ 
+ template <> void Aidge::ConvTransposeImpl2D_cpu::forward()
+@@ -128,10 +128,10 @@ template <> void Aidge::ConvTransposeImpl2D_cpu::forward()
+                  op.kernelDims(),
+                  op.getInput(0)->template dims<4>(),
+                  op.getOutput(0)->template dims<4>(),
+-                 inputData.impl()->hostPtr(),
+-                 inputWeight.impl()->hostPtr(),
+-                 op.getInput(2) ? inputBias.impl()->hostPtr() : nullptr,
+-                 op.getOutput(0)->impl()->rawPtr());
++                 getCPUPtr(inputData),
++                 getCPUPtr(inputWeight),
++                 op.getInput(2) ? getCPUPtr(inputBias) : nullptr,
++                 getCPUPtr(op.getOutput(0)));
+ }
+ 
+ template <> void Aidge::ConvTransposeImpl2D_cpu::backward()
+@@ -168,9 +168,9 @@ template <> void Aidge::ConvTransposeImpl2D_cpu::backward()
+                   getCPUPtr(op.getInput(0)),
+                   getCPUPtr(op.getInput(1)),
+                   getCPUPtr(outputGrad),
+-                  inputDataGrad.impl()->rawPtr(),
+-                  inputWeightGrad.impl()->rawPtr(),
+-                  op.getInput(2) ? inputBiasGrad.impl()->rawPtr() : nullptr);
++                  getCPUPtr(inputDataGrad),
++                  getCPUPtr(inputWeightGrad),
++                  op.getInput(2) ? getCPUPtr(inputBiasGrad) : nullptr);
+ }
+ 
+ template <> void Aidge::ConvTransposeImpl3D_cpu::forward()
+@@ -201,10 +201,10 @@ template <> void Aidge::ConvTransposeImpl3D_cpu::forward()
+                  op.kernelDims(),
+                  op.getInput(0)->template dims<5>(),
+                  op.getOutput(0)->template dims<5>(),
+-                 inputData.impl()->hostPtr(),
+-                 inputWeight.impl()->hostPtr(),
+-                 op.getInput(2) ? inputBias.impl()->hostPtr() : nullptr,
+-                 op.getOutput(0)->impl()->rawPtr());
++                 getCPUPtr(inputData),
++                 getCPUPtr(inputWeight),
++                 op.getInput(2) ? getCPUPtr(inputBias) : nullptr,
++                 getCPUPtr(op.getOutput(0)));
+ }
+ 
+ template <> void Aidge::ConvTransposeImpl3D_cpu::backward()
+@@ -241,7 +241,7 @@ template <> void Aidge::ConvTransposeImpl3D_cpu::backward()
+                   getCPUPtr(op.getInput(0)),
+                   getCPUPtr(op.getInput(1)),
+                   getCPUPtr(outputGrad),
+-                  inputDataGrad.impl()->rawPtr(),
+-                  inputWeightGrad.impl()->rawPtr(),
+-                  op.getInput(2) ? inputBiasGrad.impl()->rawPtr() : nullptr);
++                  getCPUPtr(inputDataGrad),
++                  getCPUPtr(inputWeightGrad),
++                  op.getInput(2) ? getCPUPtr(inputBiasGrad) : nullptr);
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/FCImpl.cpp b/aidge/aidge_backend_cpu/src/operator/FCImpl.cpp
+index 1207e9072799c2410ed6229c488b3f1f6193c649..80f06909447702cd49fd8aa0e7ff370d2f986cc5 100644
+--- a/aidge/aidge_backend_cpu/src/operator/FCImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/FCImpl.cpp
+@@ -45,13 +45,13 @@ template <> void Aidge::FCImpl_cpu::forward()
+         op_.getInput(2) ? op_.getInput(2) : std::make_shared<Tensor>();
+ 
+     // Call kernel
+-    const auto batchSize = input0->size() / input1->dims()[1];
++    const auto batchSize = input0->size() / op_.inChannels();
+     impl.forward(batchSize,
+-                 input1->dims()[1], // nb input features
+-                 input1->dims()[0], // nb output features
+-                 input0->impl()->rawPtr(),
+-                 input1->impl()->rawPtr(),
+-                 (op_.getInput(2)) ? input2->impl()->rawPtr() : nullptr,
++                 op_.inChannels(),  // nb input features
++                 op_.outChannels(), // nb output features
++                 getCPUPtr(input0),
++                 getCPUPtr(input1),
++                 (op_.getInput(2)) ? getCPUPtr(input2) : nullptr,
+                  getCPUPtr(mOp.getRawOutput(0)));
+ }
+ 
+@@ -91,7 +91,7 @@ template <> void Aidge::FCImpl_cpu::backward()
+                   getCPUPtr(fc_grad),
+                   getCPUPtr(op_.getInput(0)),
+                   getCPUPtr(mOp.getRawInput(1)),
+-                  input0grad.impl()->rawPtr(),
+-                  input1grad.impl()->rawPtr(),
+-                  (op_.getInput(2)) ? input2grad.impl()->rawPtr() : nullptr);
++                  getCPUPtr(input0grad),
++                  getCPUPtr(input1grad),
++                  (op_.getInput(2)) ? getCPUPtr(input2grad) : nullptr);
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/MaxPoolingImpl.cpp b/aidge/aidge_backend_cpu/src/operator/MaxPoolingImpl.cpp
+index 3be362a9777b0a7c428361d542253be8d3912aa7..001ec604f80ef92ae3bab69cbe3594712f67fb9c 100644
+--- a/aidge/aidge_backend_cpu/src/operator/MaxPoolingImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/MaxPoolingImpl.cpp
+@@ -38,9 +38,9 @@ template <> void Aidge::MaxPoolingImpl1D_cpu::forward()
+                  op_.storageOrder(),
+                  op_.ceilMode(),
+                  op_.getInput(0)->template dims<3>(),
+-                 op_.getInput(0)->impl()->rawPtr(),
+-                 op_.getOutput(0)->impl()->rawPtr(),
+-                 op_.getOutput(1)->impl()->rawPtr());
++                 getCPUPtr(op_.getInput(0)),
++                 getCPUPtr(op_.getOutput(0)),
++                 getCPUPtr(op_.getOutput(1)));
+ }
+ 
+ template <> void Aidge::MaxPoolingImpl1D_cpu::backward()
+@@ -60,9 +60,9 @@ template <> void Aidge::MaxPoolingImpl1D_cpu::backward()
+                   op_.storageOrder(),
+                   op_.ceilMode(),
+                   op_.getInput(0)->template dims<3>(),
+-                  op_.getOutput(0)->grad()->impl()->rawPtr(),
+-                  op_.getOutput(1)->impl()->rawPtr(),
+-                  op_.getInput(0)->grad()->impl()->rawPtr());
++                  getCPUPtr(op_.getOutput(0)->grad()),
++                  getCPUPtr(op_.getOutput(1)),
++                  getCPUPtr(op_.getInput(0)->grad()));
+ }
+ 
+ template <> void Aidge::MaxPoolingImpl2D_cpu::forward()
+@@ -82,9 +82,9 @@ template <> void Aidge::MaxPoolingImpl2D_cpu::forward()
+                  op_.storageOrder(),
+                  op_.ceilMode(),
+                  op_.getInput(0)->template dims<4>(),
+-                 op_.getInput(0)->impl()->rawPtr(),
+-                 op_.getOutput(0)->impl()->rawPtr(),
+-                 op_.getOutput(1)->impl()->rawPtr());
++                 getCPUPtr(op_.getInput(0)),
++                 getCPUPtr(op_.getOutput(0)),
++                 getCPUPtr(op_.getOutput(1)));
+ }
+ 
+ template <> void Aidge::MaxPoolingImpl2D_cpu::backward()
+@@ -104,7 +104,7 @@ template <> void Aidge::MaxPoolingImpl2D_cpu::backward()
+                   op_.storageOrder(),
+                   op_.ceilMode(),
+                   op_.getInput(0)->template dims<4>(),
+-                  op_.getOutput(0)->grad()->impl()->rawPtr(),
+-                  op_.getOutput(1)->impl()->rawPtr(),
+-                  op_.getInput(0)->grad()->impl()->rawPtr());
++                  getCPUPtr(op_.getOutput(0)->grad()),
++                  getCPUPtr(op_.getOutput(1)),
++                  getCPUPtr(op_.getInput(0)->grad()));
+ }
+diff --git a/aidge/aidge_backend_cpu/src/operator/PadImpl.cpp b/aidge/aidge_backend_cpu/src/operator/PadImpl.cpp
+index 869c52fc13a710a1b43c39edf78134fb1d063e1d..85fba7cf8f2d90720f1114da554c87dfd005209b 100644
+--- a/aidge/aidge_backend_cpu/src/operator/PadImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/PadImpl.cpp
+@@ -45,6 +45,12 @@ template <> void Aidge::PadImpl_cpu::forward()
+     IF_TRACY(ZoneScoped);
+     const auto &op_ = dynamic_cast<const Pad_Op &>(mOp);
+     AIDGE_ASSERT(op_.getInput(0), "missing input #0 in Pad Operator.");
++    AIDGE_ASSERT(op_.pads().size() <= 2 * op_.getOutput(0)->nbDims() &&
++                     (op_.getOutput(0)->size() == 0 ||
++                      op_.getInput(0)->nbDims() == op_.getOutput(0)->nbDims()),
++                 "the input has {} dimensions, which does not match the output "
++                 "or the pads (is an input missing?)",
++                 op_.getInput(0)->nbDims());
+ 
+     // Find the correct kernel type
+     const auto impl =
+diff --git a/aidge/aidge_backend_cpu/src/operator/PaddedConvImpl.cpp b/aidge/aidge_backend_cpu/src/operator/PaddedConvImpl.cpp
+index f8d54a16dddd463f8cf0c75e4047dd3978077293..03afb1364edfaaedfdf265e1addfd6c303967fb1 100644
+--- a/aidge/aidge_backend_cpu/src/operator/PaddedConvImpl.cpp
++++ b/aidge/aidge_backend_cpu/src/operator/PaddedConvImpl.cpp
+@@ -71,12 +71,12 @@ template <> void Aidge::PaddedConvImpl1D_cpu::forward()
+         conv_op->strideDims(),
+         conv_op->dilationDims(),
+         conv_op->kernelDims(),
+-        op_.getInput(0)->template dims<3>(),                 // input dimensions
+-        conv_op->outChannels(),                              // outChannels
+-        input0.impl()->rawPtr(),                             // input
+-        input1.impl()->rawPtr(),                             // weight
+-        op_.getInput(2) ? input2.impl()->rawPtr() : nullptr, // bias
+-        getCPUPtr(mOp.getRawOutput(0))                       // output
++        op_.getInput(0)->template dims<3>(),           // input dimensions
++        conv_op->outChannels(),                        // outChannels
++        getCPUPtr(input0),                             // input
++        getCPUPtr(input1),                             // weight
++        op_.getInput(2) ? getCPUPtr(input2) : nullptr, // bias
++        getCPUPtr(mOp.getRawOutput(0))                 // output
+     );
+ }
+ 
+@@ -135,12 +135,12 @@ template <> void Aidge::PaddedConvImpl2D_cpu::forward()
+         conv_op->strideDims(),
+         conv_op->dilationDims(),
+         conv_op->kernelDims(),
+-        op_.getInput(0)->template dims<4>(),                 // input dimensions
+-        conv_op->outChannels(),                              // outChannels
+-        input0.impl()->rawPtr(),                             // input
+-        input1.impl()->rawPtr(),                             // weight
+-        op_.getInput(2) ? input2.impl()->rawPtr() : nullptr, // bias
+-        getCPUPtr(mOp.getRawOutput(0))                       // output
++        op_.getInput(0)->template dims<4>(),           // input dimensions
++        conv_op->outChannels(),                        // outChannels
++        getCPUPtr(input0),                             // input
++        getCPUPtr(input1),                             // weight
++        op_.getInput(2) ? getCPUPtr(input2) : nullptr, // bias
++        getCPUPtr(mOp.getRawOutput(0))                 // output
+     );
+ }
+ 
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_ConvImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_ConvImpl.cpp
+index 614d1d32838b7a3223db7f674ab5366d14709eab..af01cb6d81d61e6d52a76488d70da9a8c8ea2888 100644
+--- a/aidge/aidge_backend_cpu/unit_tests/operator/Test_ConvImpl.cpp
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_ConvImpl.cpp
+@@ -3736,6 +3736,18 @@ TEST_CASE("[cpu/operator] Conv(forward)", "[Conv][CPU]")
+     }
+ }
+ 
++TEST_CASE("[cpu/operator] Conv(forward) with a missing input", "[Conv][CPU]")
++{
++    const auto conv = Conv(3, 4, std::array<DimSize_t, 2>({1, 1}));
++    const auto op =
++        std::static_pointer_cast<OperatorTensor>(conv->getOperator());
++    op->associateInput(0, std::make_shared<Tensor>());
++    op->setDataType(DataType::Float32);
++    op->setBackend("cpu");
++
++    REQUIRE_THROWS(op->forward());
++}
++
+ TEST_CASE("[cpu/operator] Conv(backward)", "[Conv][CPU]")
+ {
+     SECTION("1D")
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_FCImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_FCImpl.cpp
+index 8b8d8e31b5063f122ec5f59bfc99444fcef5f848..2dfcafa1a8d89975fad6acf77a7bfac30348dd6c 100644
+--- a/aidge/aidge_backend_cpu/unit_tests/operator/Test_FCImpl.cpp
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_FCImpl.cpp
+@@ -20,6 +20,7 @@
+ #include <catch2/catch_test_macros.hpp>
+ 
+ #include <memory>
++#include <vector>
+ 
+ using namespace Aidge;
+ 
+@@ -123,6 +124,19 @@ TEST_CASE("[cpu/operator] FC(forward)", "[FC][CPU]")
+     }
+ }
+ 
++TEST_CASE("[cpu/operator] FC(forward) with missing weights", "[FC][CPU]")
++{
++    const auto fc = FC(3, 2, true);
++    const auto op = std::static_pointer_cast<OperatorTensor>(fc->getOperator());
++    op->associateInput(0,
++                       std::make_shared<Tensor>(std::vector<DimSize_t>{1, 3}));
++    op->associateInput(1, std::make_shared<Tensor>());
++    op->setDataType(DataType::Float32);
++    op->setBackend("cpu");
++
++    REQUIRE_THROWS(op->forward());
++}
++
+ TEST_CASE("[cpu/operator] FC(backward)", "[FC][CPU]")
+ {
+     SECTION("2D Input 1D Bias")
+diff --git a/aidge/aidge_backend_cpu/unit_tests/operator/Test_PadImpl.cpp b/aidge/aidge_backend_cpu/unit_tests/operator/Test_PadImpl.cpp
+index 6f09fca0caad44769e162e8c721562cd76e78d39..d260efc9acd39bee948b480ff519ed1e9377d088 100644
+--- a/aidge/aidge_backend_cpu/unit_tests/operator/Test_PadImpl.cpp
++++ b/aidge/aidge_backend_cpu/unit_tests/operator/Test_PadImpl.cpp
+@@ -45,6 +45,18 @@ setupTestPad(std::vector<int64_t> pads,
+     return op;
+ }
+ 
++TEST_CASE("[cpu/operator] Pad(forward) with a missing input", "[Pad][CPU]")
++{
++    const auto pad = Pad({1, 1, 1, 1});
++    const auto op =
++        std::static_pointer_cast<OperatorTensor>(pad->getOperator());
++    op->associateInput(0, std::make_shared<Tensor>());
++    op->setDataType(DataType::Float32);
++    op->setBackend("cpu");
++
++    REQUIRE_THROWS(op->forward());
++}
++
+ TEST_CASE("[cpu/operator] Pad(forward)", "[Pad][CPU]")
+ {
+     SECTION("1D")
+diff --git a/aidge/aidge_core/include/aidge/backend/cpu/data/GetCPUPtr.h b/aidge/aidge_core/include/aidge/backend/cpu/data/GetCPUPtr.h
+index 308af36c88e5353e6ee6e3824c2691c3642c4a53..f59d442a74933782609179838d9650ce21a98cfa 100644
+--- a/aidge/aidge_core/include/aidge/backend/cpu/data/GetCPUPtr.h
++++ b/aidge/aidge_core/include/aidge/backend/cpu/data/GetCPUPtr.h
+@@ -13,16 +13,23 @@
+ #define AIDGE_CPU_DATA_GETCPUPTR_H_
+ 
+ #include "aidge/data/Tensor.hpp"
++#include "aidge/utils/ErrorHandling.hpp"
+ 
+ #include <cstddef>
+ #include <memory>
+ 
+ namespace Aidge {
++inline void *getCPUPtr(const Tensor &tensor, const std::size_t offset = 0)
++{
++    AIDGE_ASSERT(tensor.impl(),
++                 "the tensor has no data (is an input missing?)");
++    return tensor.impl()->hostPtr(tensor.implOffset() + offset);
++}
++
+ inline void *getCPUPtr(std::shared_ptr<Aidge::Data> const &data,
+                        const std::size_t offset = 0)
+ {
+-    const auto tensor = std::static_pointer_cast<Tensor>(data);
+-    return tensor->impl()->hostPtr(tensor->implOffset() + offset);
++    return getCPUPtr(*std::static_pointer_cast<Tensor>(data), offset);
+ }
+ } // namespace Aidge
+ 
+diff --git a/aidge/aidge_core/include/aidge/data/Tensor.hpp b/aidge/aidge_core/include/aidge/data/Tensor.hpp
+index 8cdb6668a08e3ee1a2a75d994602007cbab36a96..d9d5d5d6f11455b9c4ea4055fafb32a212751c12 100644
+--- a/aidge/aidge_core/include/aidge/data/Tensor.hpp
++++ b/aidge/aidge_core/include/aidge/data/Tensor.hpp
+@@ -1012,6 +1012,12 @@ class AIDGE_API Tensor
+      */
+     template <DimIdx_t DIM> constexpr std::array<DimSize_t, DIM> dims() const
+     {
++        // Do not read after the end of the dimensions, in release mode too
++        AIDGE_ASSERT(DIM <= mDims.size(),
++                     "{} dimensions are expected, but the tensor has {} (is an "
++                     "input missing?)",
++                     static_cast<std::size_t>(DIM),
++                     mDims.size());
+         assert(DIM == mDims.size() && "wrong number of dimensions");
+         return to_array<DIM>(mDims.cbegin());
+     }
+diff --git a/aidge/aidge_core/unit_tests/data/Test_Tensor.cpp b/aidge/aidge_core/unit_tests/data/Test_Tensor.cpp
+index abe8418150047bdd1f2f693b9c7e99c642cf15c4..18abfdb7a6a90a3945bb614449c2f9c921b2f3f7 100644
+--- a/aidge/aidge_core/unit_tests/data/Test_Tensor.cpp
++++ b/aidge/aidge_core/unit_tests/data/Test_Tensor.cpp
+@@ -14,6 +14,7 @@
+ #include <catch2/generators/catch_generators_random.hpp> // for getSeed
+ 
+ #include <algorithm>        // for max, min
++#include <array>            // for array
+ #include <cstddef>          // for size_t
+ #include <cstdint>          // for uint16_t
+ #include <cstdlib>          // for malloc
+@@ -1563,4 +1564,15 @@ TEST_CASE("[core/data] Tensor(reshape)", "[Tensor][reshape]")
+         }
+     }
+ }
++
++TEST_CASE("[core/data] Tensor(dims) with a fixed number of dimensions",
++          "[Tensor]")
++{
++    REQUIRE(Tensor(std::vector<DimSize_t>{2, 3}).dims<2>() ==
++            std::array<DimSize_t, 2>{2, 3});
++    REQUIRE(Tensor(std::vector<DimSize_t>{0, 3}).dims<2>() ==
++            std::array<DimSize_t, 2>{0, 3});
++    REQUIRE_THROWS(Tensor(std::vector<DimSize_t>{2, 3}).dims<4>());
++    REQUIRE_THROWS(Tensor().dims<1>());
++}
+ } // namespace Aidge

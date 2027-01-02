@@ -1,0 +1,45 @@
+name: windows
+on:
+  push:
+    branches: [windows]
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.run_id }}
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo ok
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false; git config --global core.longpaths true
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.11" }
+      - run: . ./cible.txt; echo "$titre"; bash outils/code.sh
+      - run: pip install -q ninja
+      - name: compilation et tests
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          set "I=%CD%\inst"
+          set "PATH=%I%\bin;%I%\lib;%PATH%"
+          for %%m in (core backend_cpu) do (
+            echo === %%m
+            cmake -G Ninja -S aidge/aidge/aidge_%%m -B b/%%m -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DCMAKE_INSTALL_PREFIX="%I%" -DCMAKE_PREFIX_PATH="%I%" -DAIDGE_ENABLE_CUDA=OFF -DAIDGE_ENABLE_WERROR=OFF -DAIDGE_ENABLE_COVERAGE=OFF || exit /b 1
+            cmake --build b/%%m -j 4 || exit /b 1
+            cmake --install b/%%m || exit /b 1
+            echo === COMPILE %%m
+          )
+          set R=0
+          for %%m in (core backend_cpu) do (
+            ctest --test-dir b/%%m --output-on-failure || set R=1
+          )
+          exit /b %R%
