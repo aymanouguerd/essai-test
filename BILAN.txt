@@ -1,0 +1,7 @@
+BON : seul échec possible, test_div-13 (connu)
+ATTENTION : au moins une machine en échec (cancelled), lire ses journaux
+titre=0a44da8853
+base=53b85e3c0aad1f4ed3ffbb4b4d2d16ab1dd5081f
+arbre=24b69baf27bfba213e961fb83fb714cf8c1d810a
+suites=tout
+passage 53314719430
